@@ -21,24 +21,37 @@ interface ArticlesContextValue {
 
 const ArticlesContext = createContext<ArticlesContextValue | null>(null);
 
+async function safeUpload(uri: string, folder: string): Promise<string> {
+  try {
+    return await uploadLocalFile(uri, folder);
+  } catch (err) {
+    console.warn('Image upload failed, keeping URI for draft/retry:', uri, err);
+    return uri;
+  }
+}
+
+async function safeUploadFiles(uris: string[], folder: string): Promise<string[]> {
+  return Promise.all(uris.map((uri) => safeUpload(uri, folder)));
+}
+
 /** Uploads any local file:// URIs on the given article fields to Cloudinary and returns their URLs. */
 async function resolveArticleImages(articleId: string, data: Partial<Article>): Promise<Partial<Article>> {
   const next: Partial<Article> = { ...data };
   if (data.banner) {
-    next.banner = await uploadLocalFile(data.banner, `articles/${articleId}`);
+    next.banner = await safeUpload(data.banner, `articles/${articleId}`);
   }
   if (data.images) {
-    next.images = await uploadLocalFiles(data.images, `articles/${articleId}/images`);
+    next.images = await safeUploadFiles(data.images, `articles/${articleId}/images`);
   }
   if (data.advertisements) {
-    next.advertisements = await uploadLocalFiles(data.advertisements, `articles/${articleId}/ads`);
+    next.advertisements = await safeUploadFiles(data.advertisements, `articles/${articleId}/ads`);
   }
   if (data.sections) {
     next.sections = await Promise.all(
       data.sections.map(async (section) => ({
         ...section,
         image: section.image
-          ? await uploadLocalFile(section.image, `articles/${articleId}/sections`)
+          ? await safeUpload(section.image, `articles/${articleId}/sections`)
           : section.image,
       })),
     );
@@ -47,17 +60,17 @@ async function resolveArticleImages(articleId: string, data: Partial<Article>): 
     next.page2 = {
       ...data.page2,
       banner: data.page2.banner
-        ? await uploadLocalFile(data.page2.banner, `articles/${articleId}/page2`)
+        ? await safeUpload(data.page2.banner, `articles/${articleId}/page2`)
         : data.page2.banner,
       advertisements: data.page2.advertisements
-        ? await uploadLocalFiles(data.page2.advertisements, `articles/${articleId}/page2-ads`)
+        ? await safeUploadFiles(data.page2.advertisements, `articles/${articleId}/page2-ads`)
         : data.page2.advertisements,
       sections: data.page2.sections
         ? await Promise.all(
             data.page2.sections.map(async (section) => ({
               ...section,
               image: section.image
-                ? await uploadLocalFile(section.image, `articles/${articleId}/page2-sections`)
+                ? await safeUpload(section.image, `articles/${articleId}/page2-sections`)
                 : section.image,
             })),
           )

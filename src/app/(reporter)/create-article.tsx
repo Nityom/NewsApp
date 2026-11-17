@@ -1,8 +1,9 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   ArticleNewspaperLayout,
@@ -66,17 +67,152 @@ export default function CreateArticleScreen() {
   const [page2Sections, setPage2Sections] = useState<ArticleSection[]>(editingDraft?.page2?.sections ?? []);
   const [page2Advertisements, setPage2Advertisements] = useState<string[]>(editingDraft?.page2?.advertisements ?? []);
 
+  const navigation = useNavigation();
+  const [editorRevision, setEditorRevision] = useState(0);
   const [submitting, setSubmitting] = useState<'draft' | 'submit' | 'save' | null>(null);
   const [previewVisible, setPreviewVisible] = useState(false);
   const [draftId, setDraftId] = useState(params.id);
   const [autoSaveState, setAutoSaveState] = useState<'saving' | 'saved' | 'error' | null>(null);
+  const draftIdRef = useRef<string | undefined>(params.id);
   const hydratedDraftId = useRef<string | undefined>(undefined);
+  const isNavigatingRef = useRef(false);
+  const isSavingRef = useRef(false);
+  const draftRestoredRef = useRef(false);
   const authorPhone = resolvedAuthorPhone;
   const authorName = editingDraft?.reporterName ?? user?.name ?? 'Unknown Reporter';
+
+  const draftStorageKey = useMemo(() => {
+    if (params.id) {
+      return `@newsapp_article_edit_draft_${params.id}`;
+    }
+    return `@newsapp_article_new_draft_${user?.id ?? 'reporter'}`;
+  }, [params.id, user?.id]);
+
+  const saveLocalDraft = useCallback(async () => {
+    try {
+      const draftData = {
+        articleMode,
+        banner,
+        title,
+        content,
+        images,
+        advertisements,
+        sections,
+        hasPage2,
+        page2Mode,
+        page2Banner,
+        page2Title,
+        page2Content,
+        page2Sections,
+        page2Advertisements,
+        draftId: draftIdRef.current ?? draftId,
+        updatedAt: new Date().toISOString(),
+      };
+      await AsyncStorage.setItem(draftStorageKey, JSON.stringify(draftData));
+    } catch (e) {
+      console.warn('Failed to save local draft:', e);
+    }
+  }, [
+    draftStorageKey,
+    articleMode,
+    banner,
+    title,
+    content,
+    images,
+    advertisements,
+    sections,
+    hasPage2,
+    page2Mode,
+    page2Banner,
+    page2Title,
+    page2Content,
+    page2Sections,
+    page2Advertisements,
+    draftId,
+  ]);
+
+  const clearLocalDraft = useCallback(async () => {
+    try {
+      await AsyncStorage.removeItem(draftStorageKey);
+    } catch (e) {
+      console.warn('Failed to clear local draft:', e);
+    }
+  }, [draftStorageKey]);
+
+  useEffect(() => {
+    if (params.id) return;
+    if (draftRestoredRef.current) return;
+
+    let isMounted = true;
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem(draftStorageKey);
+        if (!saved || !isMounted) return;
+        const parsed = JSON.parse(saved);
+        const hasSavedContent = Boolean(
+          parsed.title?.trim() ||
+          parsed.content?.trim() ||
+          parsed.banner ||
+          (parsed.sections && parsed.sections.length > 0) ||
+          parsed.hasPage2 ||
+          parsed.page2Title?.trim() ||
+          parsed.page2Content?.trim()
+        );
+        if (!hasSavedContent) return;
+
+        Alert.alert(
+          'अपूर्ण बातमी सापडली (Unsaved Draft)',
+          'मागील न सेव्ह झालेली बातमी / दोन्ही बातम्यांचा डेटा उपलब्ध आहे. तो परत आणायचा का?',
+          [
+            {
+              text: 'नवीन बातमी (Start Fresh)',
+              style: 'destructive',
+              onPress: async () => {
+                await clearLocalDraft();
+              },
+            },
+            {
+              text: 'ड्राफ्ट लोड करा (Restore)',
+              onPress: () => {
+                draftRestoredRef.current = true;
+                if (parsed.articleMode) setArticleMode(parsed.articleMode);
+                if (parsed.banner !== undefined) setBanner(parsed.banner);
+                if (parsed.title !== undefined) setTitle(parsed.title);
+                if (parsed.content !== undefined) setContent(parsed.content);
+                if (parsed.images) setImages(parsed.images);
+                if (parsed.advertisements) setAdvertisements(parsed.advertisements);
+                if (parsed.sections) setSections(parsed.sections);
+                if (parsed.hasPage2 !== undefined) setHasPage2(parsed.hasPage2);
+                if (parsed.page2Mode) setPage2Mode(parsed.page2Mode);
+                if (parsed.page2Banner !== undefined) setPage2Banner(parsed.page2Banner);
+                if (parsed.page2Title !== undefined) setPage2Title(parsed.page2Title);
+                if (parsed.page2Content !== undefined) setPage2Content(parsed.page2Content);
+                if (parsed.page2Sections) setPage2Sections(parsed.page2Sections);
+                if (parsed.page2Advertisements) setPage2Advertisements(parsed.page2Advertisements);
+                if (parsed.draftId) {
+                  draftIdRef.current = parsed.draftId;
+                  setDraftId(parsed.draftId);
+                }
+                setEditorRevision((r) => r + 1);
+              },
+            },
+          ],
+          { cancelable: false },
+        );
+      } catch (err) {
+        console.warn('Error reading saved draft:', err);
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [params.id, draftStorageKey, clearLocalDraft]);
 
   useEffect(() => {
     if (!editingDraft || hydratedDraftId.current === editingDraft.id) return;
     hydratedDraftId.current = editingDraft.id;
+    draftIdRef.current = editingDraft.id;
     setDraftId(editingDraft.id);
     setArticleMode(editingDraft.sections && editingDraft.sections.length > 0 ? 'two' : 'single');
     setBanner(editingDraft.banner || undefined);
@@ -92,6 +228,7 @@ export default function CreateArticleScreen() {
     setPage2Content(editingDraft.page2?.content ?? '');
     setPage2Sections(editingDraft.page2?.sections ?? []);
     setPage2Advertisements(editingDraft.page2?.advertisements ?? []);
+    setEditorRevision((r) => r + 1);
   }, [editingDraft]);
 
   const pickImage = async (mode: 'banner' | 'page2Banner' | 'gallery' | 'ad' | 'page2Ad') => {
@@ -305,9 +442,19 @@ export default function CreateArticleScreen() {
     );
     if (!hasContent || submitting) return;
 
-    const timeout = setTimeout(async () => {
+    const localTimeout = setTimeout(() => {
+      saveLocalDraft();
+    }, 400);
+
+    const serverTimeout = setTimeout(async () => {
+      if (isSavingRef.current) return;
+      isSavingRef.current = true;
       const now = new Date().toISOString();
-      const id = draftId ?? editingDraft?.id ?? `art-${Date.now()}`;
+      if (!draftIdRef.current && !editingDraft?.id) {
+        draftIdRef.current = `art-${Date.now()}`;
+        setDraftId(draftIdRef.current);
+      }
+      const id = draftIdRef.current ?? editingDraft?.id ?? `art-${Date.now()}`;
       setAutoSaveState('saving');
       try {
         const article = buildArticle(id, now, editingDraft?.status ?? 'draft');
@@ -318,12 +465,18 @@ export default function CreateArticleScreen() {
           setDraftId(id);
         }
         setAutoSaveState('saved');
-      } catch {
+      } catch (err) {
+        console.warn('Convex auto-save error (local draft is preserved):', err);
         setAutoSaveState('error');
+      } finally {
+        isSavingRef.current = false;
       }
-    }, 1000);
+    }, 1200);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(localTimeout);
+      clearTimeout(serverTimeout);
+    };
   }, [
     title,
     content,
@@ -351,6 +504,57 @@ export default function CreateArticleScreen() {
     updateArticle,
     authorPhone,
     user,
+    saveLocalDraft,
+  ]);
+
+  const hasUnsavedChanges = useCallback(() => {
+    if (submitting) return false;
+    const hasAnyContent = Boolean(
+      title.trim() ||
+      content.trim() ||
+      banner ||
+      images.length > 0 ||
+      advertisements.length > 0 ||
+      sections.some((s) => s.title.trim() || s.content.trim() || s.image) ||
+      hasPage2 ||
+      page2Title.trim() ||
+      page2Content.trim() ||
+      page2Banner ||
+      page2Sections.some((s) => s.title.trim() || s.content.trim() || s.image)
+    );
+
+    if (!editingDraft) {
+      return hasAnyContent;
+    }
+
+    const titleChanged = title.trim() !== (editingDraft.title || '').trim();
+    const contentChanged = content.trim() !== (editingDraft.content || '').trim();
+    const bannerChanged = (banner || '') !== (editingDraft.banner || '');
+    const modeChanged = articleMode !== (editingDraft.sections && editingDraft.sections.length > 0 ? 'two' : 'single');
+    const sectionsChanged = JSON.stringify(sections) !== JSON.stringify(editingDraft.sections || []);
+    const page2Changed =
+      hasPage2 !== !!editingDraft.page2 ||
+      page2Title.trim() !== (editingDraft.page2?.title || '').trim() ||
+      page2Content.trim() !== (editingDraft.page2?.content || '').trim() ||
+      (page2Banner || '') !== (editingDraft.page2?.banner || '') ||
+      JSON.stringify(page2Sections) !== JSON.stringify(editingDraft.page2?.sections || []);
+
+    return titleChanged || contentChanged || bannerChanged || modeChanged || sectionsChanged || page2Changed;
+  }, [
+    submitting,
+    title,
+    content,
+    banner,
+    images.length,
+    advertisements.length,
+    sections,
+    hasPage2,
+    page2Title,
+    page2Content,
+    page2Banner,
+    page2Sections,
+    editingDraft,
+    articleMode,
   ]);
 
   const validateArticle = (): boolean => {
@@ -480,6 +684,12 @@ export default function CreateArticleScreen() {
         setDraftId(newArticle.id);
       }
 
+      if (kind === 'submit' || kind === 'save') {
+        await clearLocalDraft();
+      } else if (kind === 'draft') {
+        await saveLocalDraft();
+      }
+
       setSubmitting(null);
       const messages: Record<typeof kind, [string, string]> = {
         draft: ['Saved to Drafts', 'Your article has been saved as a draft.'],
@@ -490,12 +700,88 @@ export default function CreateArticleScreen() {
       };
       const [title_, message] = messages[kind];
       setPreviewVisible(false);
-      Alert.alert(title_, message, [{ text: 'OK', onPress: () => router.back() }]);
+      Alert.alert(title_, message, [
+        {
+          text: 'OK',
+          onPress: () => {
+            isNavigatingRef.current = true;
+            router.back();
+          },
+        },
+      ]);
     } catch {
       setSubmitting(null);
       Alert.alert('Something went wrong', 'Could not save the article. Please try again.');
     }
   };
+
+  const confirmExit = useCallback(
+    (onConfirmLeave: () => void) => {
+      Alert.alert(
+        'बाहेर पडायचे आहे का? (Leave Screen?)',
+        'तुम्ही बातमी सेव्ह केलेली नाही. मागे गेल्यास ड्राफ्ट सेव्ह करून दोन्ही बातम्यांचा डेटा सुरक्षित ठेवू शकता.',
+        [
+          {
+            text: 'ड्राफ्ट सेव्ह करा (Save Draft)',
+            onPress: async () => {
+              await saveLocalDraft();
+              handleSave('draft').catch(() => {});
+              isNavigatingRef.current = true;
+              onConfirmLeave();
+            },
+          },
+          {
+            text: 'संपादन सुरू ठेवा (Keep Editing)',
+            style: 'cancel',
+            onPress: () => {},
+          },
+          {
+            text: 'रद्द करा (Discard)',
+            style: 'destructive',
+            onPress: async () => {
+              await clearLocalDraft();
+              isNavigatingRef.current = true;
+              onConfirmLeave();
+            },
+          },
+        ],
+        { cancelable: true },
+      );
+    },
+    [saveLocalDraft, clearLocalDraft, handleSave],
+  );
+
+  useEffect(() => {
+    const onBackPress = () => {
+      if (previewVisible) {
+        setPreviewVisible(false);
+        return true;
+      }
+      if (hasUnsavedChanges() && !isNavigatingRef.current) {
+        confirmExit(() => router.back());
+        return true;
+      }
+      return false;
+    };
+
+    const backSubscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (isNavigatingRef.current || !hasUnsavedChanges()) {
+        return;
+      }
+      e.preventDefault();
+      confirmExit(() => {
+        isNavigatingRef.current = true;
+        navigation.dispatch(e.data.action);
+      });
+    });
+
+    return () => {
+      backSubscription.remove();
+      unsubscribe();
+    };
+  }, [navigation, hasUnsavedChanges, confirmExit, previewVisible]);
 
   const requestSubmit = () => {
     if (!validateArticle()) return;
@@ -549,7 +835,17 @@ export default function CreateArticleScreen() {
   return (
     <ScreenContainer edges={['top', 'left', 'right', 'bottom']}>
       <View style={styles.header}>
-        <IconButton icon="close" onPress={() => router.back()} />
+        <IconButton
+          icon="close"
+          onPress={() => {
+            if (hasUnsavedChanges()) {
+              confirmExit(() => router.back());
+            } else {
+              isNavigatingRef.current = true;
+              router.back();
+            }
+          }}
+        />
         <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
           {isAdminEditing ? 'Edit Article' : editingDraft ? 'Edit Article' : 'New Article'}
         </Text>
@@ -767,7 +1063,7 @@ export default function CreateArticleScreen() {
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 20 }]}>
               {isTwoNews ? 'Page 1 Article 1 Title' : 'Title'}
             </Text>
-            <BlogTextEditor key="page1-main-title" initialValue={title} onChange={setTitle} variant="title" />
+            <BlogTextEditor key={`page1-main-title-${editorRevision}`} initialValue={title} onChange={setTitle} variant="title" />
 
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 20 }]}>
               {isTwoNews
@@ -775,7 +1071,7 @@ export default function CreateArticleScreen() {
                 : `Article Body (${countArticleWords(content)}/${MAX_SINGLE_ARTICLE_WORDS} words)`}
             </Text>
             <BlogTextEditor
-              key="page1-main-body"
+              key={`page1-main-body-${editorRevision}`}
               initialValue={content}
               onChange={setContent}
               maxWords={isTwoNews ? MAX_TWO_NEWS_BODY_WORDS : MAX_SINGLE_ARTICLE_WORDS}
@@ -864,7 +1160,7 @@ export default function CreateArticleScreen() {
                 </View>
                 <View style={styles.sectionTitleEditor}>
                   <BlogTextEditor
-                    key={`p1-sec-title-${section.id}`}
+                    key={`p1-sec-title-${section.id}-${editorRevision}`}
                     initialValue={section.title}
                     onChange={(sTitle) => updateSection(section.id, { title: sTitle })}
                     variant="title"
@@ -872,7 +1168,7 @@ export default function CreateArticleScreen() {
                 </View>
                 <View style={styles.sectionBodyEditor}>
                   <BlogTextEditor
-                    key={`p1-sec-body-${section.id}`}
+                    key={`p1-sec-body-${section.id}-${editorRevision}`}
                     initialValue={section.content}
                     onChange={(sContent) => updateSection(section.id, { content: sContent })}
                     maxWords={MAX_TWO_NEWS_BODY_WORDS}
@@ -1022,7 +1318,7 @@ export default function CreateArticleScreen() {
               {isPage2TwoNews ? 'Page 2 Article 1 Title' : 'Page 2 Title'}
             </Text>
             <BlogTextEditor
-              key="page2-main-title"
+              key={`page2-main-title-${editorRevision}`}
               initialValue={page2Title}
               onChange={setPage2Title}
               variant="title"
@@ -1034,7 +1330,7 @@ export default function CreateArticleScreen() {
                 : `Page 2 Article Body (${countArticleWords(page2Content)}/${MAX_SINGLE_ARTICLE_WORDS} words)`}
             </Text>
             <BlogTextEditor
-              key="page2-main-body"
+              key={`page2-main-body-${editorRevision}`}
               initialValue={page2Content}
               onChange={setPage2Content}
               maxWords={isPage2TwoNews ? MAX_TWO_NEWS_BODY_WORDS : MAX_SINGLE_ARTICLE_WORDS}
@@ -1073,7 +1369,7 @@ export default function CreateArticleScreen() {
                 </View>
                 <View style={styles.sectionTitleEditor}>
                   <BlogTextEditor
-                    key={`p2-sec-title-${section.id}`}
+                    key={`p2-sec-title-${section.id}-${editorRevision}`}
                     initialValue={section.title}
                     onChange={(sTitle) => updatePage2Section(section.id, { title: sTitle })}
                     variant="title"
@@ -1081,7 +1377,7 @@ export default function CreateArticleScreen() {
                 </View>
                 <View style={styles.sectionBodyEditor}>
                   <BlogTextEditor
-                    key={`p2-sec-body-${section.id}`}
+                    key={`p2-sec-body-${section.id}-${editorRevision}`}
                     initialValue={section.content}
                     onChange={(sContent) => updatePage2Section(section.id, { content: sContent })}
                     maxWords={MAX_TWO_NEWS_BODY_WORDS}

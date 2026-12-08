@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  Eye,
   FileDown,
   FileText,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Sliders,
   Trash2,
+  Undo2,
   Upload,
   X,
   ZoomIn,
@@ -42,31 +44,16 @@ import {
   readImageFileAsDataUrl,
   renderPdfPagesToImages,
 } from '../../lib/calendarPdfParser';
+import { syncCalendarWithCloud } from '../../lib/calendarCloud';
 import { CalendarSheet } from './CalendarSheet';
 import { CalendarListModal } from './CalendarListModal';
+import { getCalendarSheetDimensions } from './calendarLayout';
 
 const CSS_PIXELS_PER_INCH = 96;
 
 const pxToInches = (pixels: number) => Number((pixels / CSS_PIXELS_PER_INCH).toFixed(2));
 const inchesToPx = (inches: number) => Math.round(inches * CSS_PIXELS_PER_INCH);
 const formatInches = (pixels: number) => `${pxToInches(pixels).toFixed(2)} in`;
-
-const getCanvasDimensions = (month: CalendarMonth) => {
-  const hasRight = month.showRightBorder ?? (month.outerBorderWidth === undefined || month.outerBorderWidth > 0);
-  const hasTop = month.showTopBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
-  const hasBottom = month.showBottomBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
-  const bRight = hasRight ? (month.outerBorderRight ?? month.outerBorderWidth ?? 160) : 0;
-  const bTop = hasTop ? (month.outerBorderTop ?? month.outerBorderHeight ?? 80) : 0;
-  const bBottom = hasBottom ? (month.outerBorderBottom ?? month.outerBorderHeight ?? 80) : 0;
-  const outerAds = month.ads.filter(
-    (ad) => ad.zone === 'outer' && ad.placementType !== 'left_column'
-  );
-
-  return {
-    width: Math.max(595 + bRight, ...outerAds.map((ad) => Math.ceil(ad.x + ad.width))),
-    height: Math.max(842 + bTop + bBottom, ...outerAds.map((ad) => Math.ceil(ad.y + ad.height))),
-  };
-};
 
 export const CalendarStudio: React.FC = () => {
   const [calendars, setCalendars] = useState<CalendarProject[]>([]);
@@ -77,11 +64,22 @@ export const CalendarStudio: React.FC = () => {
   const [isListModalOpen, setIsListModalOpen] = useState<boolean>(false);
   const [isExtractingPdf, setIsExtractingPdf] = useState<boolean>(false);
   const [pdfExtractionStatus, setPdfExtractionStatus] = useState<string>('');
+  const [canUndoImage, setCanUndoImage] = useState(false);
+  const imageUndoStackRef = useRef<Array<{
+    calendar: CalendarProject;
+    selectedAdId: string | null;
+  }>>([]);
+  const activeCalendarRef = useRef<CalendarProject | null>(null);
 
   // UI Navigation & Dropdown State
   const [inspectorTab, setInspectorTab] = useState<'ads' | 'layout'>('ads');
-  const [isExportDropdownOpen, setIsExportDropdownOpen] = useState<boolean>(false);
   const [isImportDropdownOpen, setIsImportDropdownOpen] = useState<boolean>(false);
+  const [isExportPreviewOpen, setIsExportPreviewOpen] = useState(false);
+  const [previewMonthIndex, setPreviewMonthIndex] = useState(0);
+  const [calendarCloudSyncStatus, setCalendarCloudSyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'error'
+  >('idle');
+  const [calendarCloudSyncError, setCalendarCloudSyncError] = useState<string | null>(null);
 
   // Export State
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -89,6 +87,48 @@ export const CalendarStudio: React.FC = () => {
   const [stagingMonth, setStagingMonth] = useState<CalendarMonth | null>(null);
 
   const stagingContainerRef = useRef<HTMLDivElement>(null);
+  activeCalendarRef.current = activeCalendar;
+
+  const rememberImageUndo = () => {
+    if (!activeCalendar) return;
+    imageUndoStackRef.current.push({ calendar: activeCalendar, selectedAdId });
+    if (imageUndoStackRef.current.length > 10) imageUndoStackRef.current.shift();
+    setCanUndoImage(true);
+  };
+
+  const undoLastImageChange = React.useCallback(() => {
+    const snapshot = imageUndoStackRef.current.pop();
+    if (!snapshot) return;
+    setCanUndoImage(imageUndoStackRef.current.length > 0);
+    const restoredCalendar = { ...snapshot.calendar, updatedAt: Date.now() };
+    setActiveCalendar(restoredCalendar);
+    setSelectedAdId(snapshot.selectedAdId);
+    void saveCalendar(restoredCalendar);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || event.shiftKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input:not([type="file"]), textarea, select, [contenteditable="true"]'))
+      ) {
+        return;
+      }
+      if (imageUndoStackRef.current.length === 0) return;
+      event.preventDefault();
+      undoLastImageChange();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [undoLastImageChange]);
+
+  useEffect(() => {
+    imageUndoStackRef.current = [];
+    setCanUndoImage(false);
+  }, [activeCalendar?.id]);
 
   const loadCalendars = React.useCallback(async () => {
     try {
@@ -105,6 +145,119 @@ export const CalendarStudio: React.FC = () => {
   useEffect(() => {
     void loadCalendars();
   }, [loadCalendars]);
+
+  useEffect(() => {
+    if (!activeCalendar) return;
+    const calendarSnapshot = activeCalendar;
+    let cancelled = false;
+    const timeout = window.setTimeout(() => {
+      setCalendarCloudSyncStatus('syncing');
+      setCalendarCloudSyncError(null);
+      void syncCalendarWithCloud(calendarSnapshot).then((syncedCalendar) => {
+        if (cancelled) return;
+        setCalendarCloudSyncStatus('synced');
+        setCalendars((previous) => previous.map((calendar) =>
+          calendar.id === syncedCalendar.id ? syncedCalendar : calendar
+        ));
+        if (
+          syncedCalendar.updatedAt > calendarSnapshot.updatedAt &&
+          activeCalendarRef.current?.id === calendarSnapshot.id &&
+          activeCalendarRef.current.updatedAt === calendarSnapshot.updatedAt
+        ) {
+          setActiveCalendar(syncedCalendar);
+        }
+      }).catch((error: unknown) => {
+        console.error('Failed to sync calendar to Convex:', error);
+        if (!cancelled) {
+          setCalendarCloudSyncStatus('error');
+          setCalendarCloudSyncError(
+            error instanceof Error ? error.message : 'Calendar cloud sync failed.'
+          );
+        }
+      });
+    }, 750);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [activeCalendar]);
+
+  const publicCalendarUrl = (calendar: CalendarProject, monthIndex: number) =>
+    `${window.location.origin}/calendar/${encodeURIComponent(calendar.id)}?month=${monthIndex}`;
+
+  const applySyncedCalendar = (calendar: CalendarProject, syncedCalendar: CalendarProject) => {
+    setCalendars((previous) => previous.map((item) =>
+      item.id === syncedCalendar.id ? syncedCalendar : item
+    ));
+    if (
+      activeCalendarRef.current?.id === calendar.id &&
+      activeCalendarRef.current.updatedAt <= syncedCalendar.updatedAt
+    ) {
+      setActiveCalendar(syncedCalendar);
+    }
+  };
+
+  const handleOpenPublicCalendar = async (calendar: CalendarProject, monthIndex: number) => {
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) {
+      alert('Allow pop-ups to open the public calendar.');
+      return;
+    }
+
+    try {
+      setCalendarCloudSyncStatus('syncing');
+      setCalendarCloudSyncError(null);
+      const syncedCalendar = await syncCalendarWithCloud(calendar);
+      applySyncedCalendar(calendar, syncedCalendar);
+      if (calendar.id === activeCalendarRef.current?.id) {
+        setCalendarCloudSyncStatus('synced');
+      }
+      popup.opener = null;
+      popup.location.replace(publicCalendarUrl(calendar, monthIndex));
+    } catch (error) {
+      console.error('Failed to sync calendar before opening public link:', error);
+      popup.close();
+      if (calendar.id === activeCalendarRef.current?.id) {
+        setCalendarCloudSyncStatus('error');
+        setCalendarCloudSyncError(
+          error instanceof Error ? error.message : 'Calendar cloud sync failed.'
+        );
+      }
+      alert('Could not sync the calendar to Convex. Your browser copy is still saved.');
+    }
+  };
+
+  const handleCopyPublicCalendarLink = async (calendar: CalendarProject, monthIndex: number) => {
+    const url = publicCalendarUrl(calendar, monthIndex);
+    try {
+      setCalendarCloudSyncStatus('syncing');
+      setCalendarCloudSyncError(null);
+      const syncedCalendar = await syncCalendarWithCloud(calendar);
+      applySyncedCalendar(calendar, syncedCalendar);
+      if (calendar.id === activeCalendarRef.current?.id) {
+        setCalendarCloudSyncStatus('synced');
+      }
+    } catch (error) {
+      console.error('Failed to sync calendar before copying public link:', error);
+      if (calendar.id === activeCalendarRef.current?.id) {
+        setCalendarCloudSyncStatus('error');
+        setCalendarCloudSyncError(
+          error instanceof Error ? error.message : 'Calendar cloud sync failed.'
+        );
+      }
+      alert('Could not sync the calendar to Convex. The public link was not copied.');
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      alert(`Public calendar link copied to clipboard:\n${url}`);
+    } catch (error) {
+      console.error('Failed to copy public calendar link:', error);
+      window.prompt('Calendar synced. Copy the public link:', url);
+    }
+  };
 
   const handleDuplicateCalendar = async (id: string) => {
     const cloned = await duplicateCalendar(id);
@@ -130,11 +283,13 @@ export const CalendarStudio: React.FC = () => {
   };
 
   const handleCreateNewCalendar = async () => {
-    const title = prompt('Enter Calendar Title:', 'Education News Calendar 2026') || 'New Calendar 2026';
+    const defaultYear = new Date().getFullYear() + 1;
+    const defaultTitle = `Education News Calendar ${defaultYear}`;
+    const title = prompt('Enter Calendar Title:', defaultTitle) || defaultTitle;
     const newCal: CalendarProject = {
       id: `cal_${Date.now()}`,
       title,
-      year: 2026,
+      year: defaultYear,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       months: ENGLISH_MONTHS.map((monthName, idx) => ({
@@ -161,6 +316,16 @@ export const CalendarStudio: React.FC = () => {
   // Active Month & Active Ad Helpers
   const currentMonth = activeCalendar?.months[activeMonthIndex] || null;
   const selectedAd = currentMonth?.ads.find((a) => a.id === selectedAdId) || null;
+  const previewMonth = activeCalendar?.months[previewMonthIndex] || currentMonth;
+  const previewDimensions = previewMonth ? getCalendarSheetDimensions(previewMonth) : { width: 595, height: 842 };
+  const previewScale = Math.max(
+    0.25,
+    Math.min(
+      0.7,
+      (window.innerWidth - 64) / previewDimensions.width,
+      (window.innerHeight - 280) / previewDimensions.height
+    )
+  );
 
   const updateCurrentMonth = (updater: (prev: CalendarMonth) => CalendarMonth) => {
     if (!activeCalendar || !currentMonth) return;
@@ -203,12 +368,13 @@ export const CalendarStudio: React.FC = () => {
     if (!activeCalendar || !currentMonth) return;
     const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
     if (!targetAd) return;
+    const shouldShare = targetAd.zone === 'outer' && Boolean(targetAd.sharedId);
 
     const updatedMonths = activeCalendar.months.map((month, index) => ({
       ...month,
       ads: month.ads.map((ad) => {
-        const matches = targetAd.sharedId
-          ? ad.sharedId === targetAd.sharedId
+        const matches = shouldShare
+          ? ad.zone === 'outer' && ad.sharedId === targetAd.sharedId
           : index === activeMonthIndex && ad.id === adId;
         return matches ? updater(ad) : ad;
       }),
@@ -230,7 +396,7 @@ export const CalendarStudio: React.FC = () => {
     const bTop = hasTop ? (currentMonth.outerBorderTop ?? currentMonth.outerBorderHeight ?? 80) : 0;
     const bBottom = hasBottom ? (currentMonth.outerBorderBottom ?? currentMonth.outerBorderHeight ?? 80) : 0;
 
-    const { width: totalW, height: totalH } = getCanvasDimensions(currentMonth);
+    const { width: totalW, height: totalH } = getCalendarSheetDimensions(currentMonth);
 
     let coords = { x: 50, y: 50, width: 200, height: 100, label: 'Ad Banner' };
 
@@ -288,9 +454,12 @@ export const CalendarStudio: React.FC = () => {
       }
     }
 
+    const sharedId = zone === 'outer'
+      ? `shared_ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      : undefined;
     const newAd: CalendarAdElement = {
-      id: `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      sharedId: `shared_ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      id: sharedId ?? `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      ...(sharedId ? { sharedId } : {}),
       x: coords.x,
       y: coords.y,
       width: coords.width,
@@ -303,17 +472,84 @@ export const CalendarStudio: React.FC = () => {
       zIndex: zone === 'outer' ? 30 : 20,
     };
 
-    const updatedMonths = activeCalendar.months.map((month, index) => ({
-      ...month,
-      ads: [
-        ...month.ads,
-        { ...newAd, id: `${newAd.sharedId}_${index}` },
-      ],
-    }));
+    if (zone === 'inner') {
+      const updatedMonths = activeCalendar.months.map((month, monthIndex) =>
+        monthIndex === activeMonthIndex
+          ? { ...month, ads: [...month.ads, newAd] }
+          : month
+      );
+      const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+      setActiveCalendar(updatedCal);
+      void saveCalendar(updatedCal);
+      setSelectedAdId(newAd.id);
+      return;
+    }
+
+    const isBorderBanner = zone === 'outer' &&
+      (type === 'top_banner' || type === 'bottom_strip' || type === 'right_column');
+    const sourceOuterAds = currentMonth.ads.filter(
+      (ad) => ad.zone === 'outer' && ad.placementType !== 'left_column'
+    );
+    const existingBorderAds = isBorderBanner
+      ? sourceOuterAds.filter((ad) => ad.placementType === type)
+      : [];
+    const borderAds = [...existingBorderAds, newAd];
+    const getSlotCoords = (index: number) => {
+      if (type === 'top_banner') {
+        const slotWidth = totalW / borderAds.length;
+        return { x: index * slotWidth, y: 0, width: slotWidth, height: bTop || 80 };
+      }
+      if (type === 'bottom_strip') {
+        const slotWidth = totalW / borderAds.length;
+        return {
+          x: index * slotWidth,
+          y: totalH - (bBottom || 80),
+          width: slotWidth,
+          height: bBottom || 80,
+        };
+      }
+      const slotHeight = 842 / borderAds.length;
+      return {
+        x: 595,
+        y: bTop + index * slotHeight,
+        width: bRight || 160,
+        height: slotHeight,
+      };
+    };
+
+    const sharedBorderSettings = {
+      outerBorderWidth: currentMonth.outerBorderWidth,
+      outerBorderHeight: currentMonth.outerBorderHeight,
+      outerBorderRight: currentMonth.outerBorderRight,
+      outerBorderTop: currentMonth.outerBorderTop,
+      outerBorderBottom: currentMonth.outerBorderBottom,
+      showLeftBorder: false,
+      showRightBorder: currentMonth.showRightBorder,
+      showTopBorder: currentMonth.showTopBorder,
+      showBottomBorder: currentMonth.showBottomBorder,
+    };
+    const nextOuterAds = isBorderBanner
+      ? [
+          ...sourceOuterAds.filter((ad) => ad.placementType !== type),
+          ...borderAds.map((ad, index) => ({ ...ad, ...getSlotCoords(index) })),
+        ]
+      : [...sourceOuterAds, newAd];
+    const updatedMonths = activeCalendar.months.map((month, monthIndex) => {
+      const syncedBorderAds = nextOuterAds.map((ad) => {
+        const sharedAdId = ad.sharedId ?? `shared_ad_${ad.id}`;
+        return {
+          ...ad,
+          id: `${sharedAdId}_${monthIndex}`,
+          sharedId: sharedAdId,
+        };
+      });
+      const ads = month.ads.filter((ad) => ad.zone !== 'outer' && ad.placementType !== 'left_column');
+      return { ...month, ...sharedBorderSettings, ads: [...ads, ...syncedBorderAds] };
+    });
     const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
     setActiveCalendar(updatedCal);
     void saveCalendar(updatedCal);
-    setSelectedAdId(`${newAd.sharedId}_${activeMonthIndex}`);
+    setSelectedAdId(`${newAd.id}_${activeMonthIndex}`);
   };
 
   // Update Ad Coordinates (from react-rnd drag & resize)
@@ -333,11 +569,12 @@ export const CalendarStudio: React.FC = () => {
     if (!activeCalendar || !currentMonth) return;
     const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
     if (!targetAd) return;
+    const shouldShare = targetAd.zone === 'outer' && Boolean(targetAd.sharedId);
     const updatedMonths = activeCalendar.months.map((month, index) => ({
       ...month,
       ads: month.ads.filter((ad) =>
-        targetAd.sharedId
-          ? ad.sharedId !== targetAd.sharedId
+        shouldShare
+          ? !(ad.zone === 'outer' && ad.sharedId === targetAd.sharedId)
           : index !== activeMonthIndex || ad.id !== adId
       ),
     }));
@@ -358,6 +595,7 @@ export const CalendarStudio: React.FC = () => {
       const files = Array.from(fileList);
       const dataUrls = await Promise.all(files.map(readImageFileAsDataUrl));
 
+      rememberImageUndo();
       updateAdAcrossMonths(adId, (ad) => {
         const currentImages = (ad.images && ad.images.length > 0)
           ? ad.images
@@ -381,6 +619,7 @@ export const CalendarStudio: React.FC = () => {
   };
 
   const handleRemoveAdImage = (adId: string, imageIndex: number) => {
+    rememberImageUndo();
     updateAdAcrossMonths(adId, (ad) => {
       const currentList = (ad.images && ad.images.length > 0)
         ? ad.images
@@ -401,6 +640,58 @@ export const CalendarStudio: React.FC = () => {
     updateAdAcrossMonths(adId, (ad) => ({ ...ad, ...updates }));
   };
 
+  const handleSyncAdsAcrossMonths = () => {
+    if (!activeCalendar || !currentMonth) return;
+    const sourceAds = currentMonth.ads.filter(
+      (ad) => ad.zone === 'outer' && ad.placementType !== 'left_column'
+    );
+    if (sourceAds.length === 0) return;
+    if (!window.confirm(
+      `Copy ${currentMonth.monthName}'s outer-border ads, positions, and border settings to all 12 months? Existing outer-border ads and border settings will be replaced. Date-section ads and calendar pages will stay unchanged.`
+    )) {
+      return;
+    }
+
+    rememberImageUndo();
+    const sharedIds = sourceAds.map(
+      (ad) => ad.sharedId ?? `shared_ad_${ad.id}_${Math.random().toString(36).slice(2, 7)}`
+    );
+    const sharedBorderSettings = {
+      outerBorderWidth: currentMonth.outerBorderWidth,
+      outerBorderHeight: currentMonth.outerBorderHeight,
+      outerBorderRight: currentMonth.outerBorderRight,
+      outerBorderTop: currentMonth.outerBorderTop,
+      outerBorderBottom: currentMonth.outerBorderBottom,
+      showLeftBorder: false,
+      showRightBorder: currentMonth.showRightBorder,
+      showTopBorder: currentMonth.showTopBorder,
+      showBottomBorder: currentMonth.showBottomBorder,
+    };
+    const updatedMonths = activeCalendar.months.map((month, monthIndex) => ({
+      ...month,
+      ...sharedBorderSettings,
+      ads: [
+        ...month.ads.filter((ad) => ad.zone !== 'outer' && ad.placementType !== 'left_column'),
+        ...sourceAds.map((ad, adIndex) => ({
+          ...ad,
+          id: `${sharedIds[adIndex]}_${monthIndex}`,
+          sharedId: sharedIds[adIndex],
+        })),
+      ],
+    }));
+    const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+    const selectedAdIndex = sourceAds.findIndex((ad) => ad.id === selectedAdId);
+    const selectedInnerAd = currentMonth.ads.find(
+      (ad) => ad.id === selectedAdId && ad.zone !== 'outer'
+    );
+    setActiveCalendar(updatedCal);
+    void saveCalendar(updatedCal);
+    setSelectedAdId(
+      selectedAdIndex >= 0
+        ? `${sharedIds[selectedAdIndex]}_${activeMonthIndex}`
+        : selectedInnerAd?.id ?? null
+    );
+  };
 
   // Unified File Upload Handler for Current Month Background
   const handleUploadFile = async (file: File) => {
@@ -540,16 +831,16 @@ export const CalendarStudio: React.FC = () => {
   };
 
   // Export Single Month PNG
-  const handleExportMonthPng = async () => {
-    if (!currentMonth) return;
+  const handleExportMonthPng = async (monthToExport: CalendarMonth | null = currentMonth) => {
+    if (!monthToExport) return;
     try {
       setIsExporting(true);
-      setExportProgress({ current: 1, total: 1, status: `Rendering ${currentMonth.monthName} image...` });
-      setStagingMonth(currentMonth);
+      setExportProgress({ current: 1, total: 1, status: `Rendering ${monthToExport.monthName} image...` });
+      setStagingMonth(monthToExport);
 
       // Allow staging render to mount
       await new Promise((r) => setTimeout(r, 400));
-      await exportCalendarMonthAsImage('calendar-export-stage-sheet', `${activeCalendar?.title || 'Calendar'}_${currentMonth.monthName}_2026.png`);
+      await exportCalendarMonthAsImage('calendar-export-stage-sheet', `${activeCalendar?.title || 'Calendar'}_${monthToExport.monthName}_2026.png`);
     } catch (err) {
       console.error('PNG export failed:', err);
       alert('Failed to export calendar image.');
@@ -561,15 +852,15 @@ export const CalendarStudio: React.FC = () => {
   };
 
   // Export Single Month PDF
-  const handleExportMonthPdf = async () => {
-    if (!currentMonth) return;
+  const handleExportMonthPdf = async (monthToExport: CalendarMonth | null = currentMonth) => {
+    if (!monthToExport) return;
     try {
       setIsExporting(true);
-      setExportProgress({ current: 1, total: 1, status: `Generating ${currentMonth.monthName} PDF...` });
-      setStagingMonth(currentMonth);
+      setExportProgress({ current: 1, total: 1, status: `Generating ${monthToExport.monthName} PDF...` });
+      setStagingMonth(monthToExport);
 
       await new Promise((r) => setTimeout(r, 400));
-      await exportCalendarMonthAsPdf('calendar-export-stage-sheet', `${activeCalendar?.title || 'Calendar'}_${currentMonth.monthName}_2026.pdf`);
+      await exportCalendarMonthAsPdf('calendar-export-stage-sheet', `${activeCalendar?.title || 'Calendar'}_${monthToExport.monthName}_2026.pdf`);
     } catch (err) {
       console.error('PDF export failed:', err);
       alert('Failed to export calendar PDF.');
@@ -610,13 +901,13 @@ export const CalendarStudio: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-stone-100 overflow-hidden select-none">
+    <div className="flex flex-col h-full min-h-0 w-full bg-stone-100 overflow-hidden select-none">
       {/* ========================================================
           TOP HEADER & TOOLBAR
           ======================================================== */}
-      <header className="bg-white border-b border-stone-200 px-4 py-2 flex items-center justify-between shadow-2xs shrink-0 z-30">
+      <header className="bg-white border-b border-stone-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs shrink-0 z-30">
         {/* Left: Branding & Calendar Switcher */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <div className="w-8 h-8 rounded-lg bg-red-600 text-white flex items-center justify-center font-black shadow-xs shrink-0">
             <CalendarDays size={18} />
           </div>
@@ -628,20 +919,20 @@ export const CalendarStudio: React.FC = () => {
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-stone-100 transition-colors group cursor-pointer border border-transparent hover:border-stone-200"
               title="Click to switch or manage previous calendars"
             >
-              <span className="text-sm font-black text-stone-900 group-hover:text-red-600 transition-colors">
+              <span className="text-sm font-black text-stone-900 group-hover:text-red-600 transition-colors truncate max-w-[42vw] sm:max-w-[24rem]">
                 {activeCalendar?.title || 'Calendar Studio'}
               </span>
               <ChevronDown size={14} className="text-stone-400 group-hover:text-stone-700 transition-colors" />
             </button>
 
-            <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200/80">
+            <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200/80">
               A4 Print
             </span>
           </div>
         </div>
 
         {/* Center: Clean Zoom Pill */}
-        <div className="flex items-center bg-stone-100/90 rounded-lg p-0.5 border border-stone-200/80 shadow-2xs">
+        <div className="order-3 sm:order-none flex items-center bg-stone-100/90 rounded-lg p-0.5 border border-stone-200/80 shadow-2xs shrink-0">
           <button
             type="button"
             className="p-1 text-stone-600 hover:text-stone-900 hover:bg-white rounded transition-colors cursor-pointer"
@@ -672,33 +963,50 @@ export const CalendarStudio: React.FC = () => {
         </div>
 
         {/* Right: Actions (Public Link, Import dropdown, Export dropdown, New, Delete) */}
-        <div className="flex items-center gap-2 relative">
+        <div className="order-2 sm:order-none flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 relative w-full min-w-0 sm:w-auto">
           {/* Public Link Button */}
           {activeCalendar && (
-            <a
-              href={`/calendar/${activeCalendar.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => void handleOpenPublicCalendar(activeCalendar, activeMonthIndex)}
               className="pub-btn pub-btn-secondary text-xs text-blue-700 border-blue-200 hover:bg-blue-50 py-1.5 px-3 flex items-center gap-1.5 font-bold"
               title="Open Public Calendar link for readers & sponsors"
+              aria-label="Sync and open public calendar"
             >
               <ExternalLink size={13} />
-              <span>Public Link</span>
-            </a>
+              <span className="hidden sm:inline">Public Link</span>
+            </button>
+          )}
+          {calendarCloudSyncStatus === 'syncing' && (
+            <span className="text-[10px] font-semibold text-stone-500">Syncing…</span>
+          )}
+          {calendarCloudSyncStatus === 'synced' && (
+            <span className="text-[10px] font-semibold text-emerald-700">Synced</span>
+          )}
+          {calendarCloudSyncStatus === 'error' && (
+            <span
+              role="alert"
+              title={calendarCloudSyncError ?? 'Calendar cloud sync failed.'}
+              className="text-[10px] font-semibold text-red-700"
+            >
+              Not synced
+            </span>
           )}
 
           {/* Import Dropdown */}
           <div className="relative">
             <button
               type="button"
+              aria-label="Import calendar data"
+              title="Import calendar data"
               onClick={() => {
                 setIsImportDropdownOpen((v) => !v);
-                setIsExportDropdownOpen(false);
+                setIsExportPreviewOpen(false);
               }}
               className="pub-btn pub-btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 font-semibold"
             >
               <Upload size={13} />
-              <span>Import</span>
+              <span className="hidden sm:inline">Import</span>
               <ChevronDown size={12} />
             </button>
 
@@ -747,79 +1055,21 @@ export const CalendarStudio: React.FC = () => {
             )}
           </div>
 
-          {/* Export Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setIsExportDropdownOpen((v) => !v);
-                setIsImportDropdownOpen(false);
-              }}
-              className="pub-btn pub-btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 font-bold shadow-xs"
-              disabled={isExporting}
-            >
-              <Download size={13} />
-              <span>Export</span>
-              <ChevronDown size={12} />
-            </button>
-
-            {isExportDropdownOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setIsExportDropdownOpen(false)}
-                />
-                <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-stone-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportDropdownOpen(false);
-                      handleExportAll12MonthsPdf();
-                    }}
-                    className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-red-50 hover:text-red-900 cursor-pointer transition-colors"
-                  >
-                    <Download size={14} className="text-red-600 shrink-0" />
-                    <div>
-                      <div className="font-bold text-stone-900">Full 12-Month PDF</div>
-                      <div className="text-[10px] text-stone-400">Combined high-res document</div>
-                    </div>
-                  </button>
-
-                  <div className="h-px bg-stone-100 my-1" />
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportDropdownOpen(false);
-                      handleExportMonthPdf();
-                    }}
-                    className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
-                  >
-                    <FileDown size={14} className="text-stone-600 shrink-0" />
-                    <div>
-                      <div className="font-bold text-stone-800">Month PDF ({currentMonth?.monthName})</div>
-                      <div className="text-[10px] text-stone-400">Single A4 printable page</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportDropdownOpen(false);
-                      handleExportMonthPng();
-                    }}
-                    className="w-full text-left flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
-                  >
-                    <ImageIcon size={14} className="text-stone-600 shrink-0" />
-                    <div>
-                      <div className="font-bold text-stone-800">Month Image (PNG)</div>
-                      <div className="text-[10px] text-stone-400">High-res picture file</div>
-                    </div>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewMonthIndex(activeMonthIndex);
+              setIsExportPreviewOpen(true);
+              setIsImportDropdownOpen(false);
+            }}
+            className="pub-btn pub-btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 font-bold shadow-xs"
+            disabled={isExporting || !activeCalendar}
+            aria-label="Preview and export calendar"
+            title="Preview and export calendar"
+          >
+            <Eye size={13} />
+            <span className="hidden sm:inline">Preview & Export</span>
+          </button>
 
           {/* New Calendar */}
           <button
@@ -922,9 +1172,9 @@ export const CalendarStudio: React.FC = () => {
       {/* ========================================================
           WORKSPACE BODY: WORKSPACE CANVAS & INSPECTOR SIDEBAR
           ======================================================== */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         {/* 1. Main Canvas Area */}
-        <div className="flex-1 overflow-auto p-8 flex flex-col items-center justify-start relative bg-stone-100/90">
+        <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 md:p-8 flex flex-col items-center justify-start relative bg-stone-100/90">
           {/* The Calendar Sheet Page Canvas */}
           {currentMonth ? (
             <div className="relative transition-transform duration-100 ease-out mb-24">
@@ -945,7 +1195,7 @@ export const CalendarStudio: React.FC = () => {
           )}
 
           {/* Floating Bottom Quick Placement Dock */}
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 bg-white/95 backdrop-blur shadow-xl border border-stone-200/90 rounded-full px-3.5 py-2 flex items-center gap-2 max-w-2xl">
+          <div className="fixed bottom-2 sm:bottom-4 left-1/2 -translate-x-1/2 z-30 bg-white/95 backdrop-blur shadow-xl border border-stone-200/90 rounded-full px-3.5 py-2 flex items-center gap-2 max-w-[calc(100vw-1rem)] sm:max-w-2xl overflow-x-auto">
             <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 pl-1 hidden sm:inline">
               Place Ad:
             </span>
@@ -1001,7 +1251,7 @@ export const CalendarStudio: React.FC = () => {
         </div>
 
         {/* 2. Right Inspector Sidebar */}
-        <aside className="w-80 bg-white border-l border-stone-200 flex flex-col shrink-0 shadow-lg z-20 h-full overflow-hidden">
+        <aside className="w-full max-h-[42vh] md:w-80 md:max-h-none bg-white border-t md:border-l md:border-t-0 border-stone-200 flex flex-col shrink-0 shadow-lg z-20 md:h-full overflow-hidden">
           {selectedAd ? (
             <div className="p-3.5 border-b border-stone-200 bg-stone-50/80 flex items-center justify-between shrink-0">
               <div>
@@ -1068,6 +1318,27 @@ export const CalendarStudio: React.FC = () => {
                   />
                 </div>
 
+                {selectedAd.zone === 'outer' &&
+                  (selectedAd.placementType === 'top_banner' ||
+                    selectedAd.placementType === 'bottom_strip' ||
+                    selectedAd.placementType === 'right_column') && (
+                    <button
+                      type="button"
+                      className="pub-btn pub-btn-secondary w-full justify-center text-xs"
+                      onClick={() => {
+                        if (
+                          selectedAd.placementType === 'top_banner' ||
+                          selectedAd.placementType === 'bottom_strip' ||
+                          selectedAd.placementType === 'right_column'
+                        ) {
+                          handleAddPresetAd(selectedAd.placementType, 'outer');
+                        }
+                      }}
+                    >
+                      <Plus size={13} /> Add Another Ad in This Border
+                    </button>
+                  )}
+
                 {/* Multi-Image Ad Manager & Auto-Scroll Setup */}
                 <div className="space-y-2.5 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
                   <div className="flex items-center justify-between">
@@ -1077,9 +1348,15 @@ export const CalendarStudio: React.FC = () => {
                         Ad Images ({((selectedAd.images && selectedAd.images.length > 0) ? selectedAd.images : (selectedAd.imageUrl ? [selectedAd.imageUrl] : [])).length})
                       </span>
                     </label>
-                    <span className="text-[10px] text-stone-500 font-semibold">
-                      Auto-scrolls on public link
-                    </span>
+                    <button
+                      type="button"
+                      className="text-[10px] text-stone-600 font-semibold inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:text-red-700"
+                      onClick={undoLastImageChange}
+                      disabled={!canUndoImage}
+                      title="Undo the last ad image change (Ctrl+Z / Cmd+Z)"
+                    >
+                      <Undo2 size={12} /> Undo image
+                    </button>
                   </div>
 
                   {/* Thumbnails of all uploaded images */}
@@ -1241,7 +1518,7 @@ export const CalendarStudio: React.FC = () => {
                         handleUpdateAdCoords(selectedAd.id, {
                           x: 0,
                           y: 0,
-                          width: currentMonth ? getCanvasDimensions(currentMonth).width : 595,
+                          width: currentMonth ? getCalendarSheetDimensions(currentMonth).width : 595,
                           height: 75,
                         })
                       }
@@ -1269,7 +1546,7 @@ export const CalendarStudio: React.FC = () => {
                         handleUpdateAdCoords(selectedAd.id, {
                           x: 0,
                           y: 670,
-                          width: currentMonth ? getCanvasDimensions(currentMonth).width : 595,
+                          width: currentMonth ? getCalendarSheetDimensions(currentMonth).width : 595,
                           height: 172,
                         })
                       }
@@ -1401,6 +1678,23 @@ export const CalendarStudio: React.FC = () => {
                       + Free Box
                     </button>
                   </div>
+                  <p className="text-[10px] text-stone-500">
+                    Add multiple ads to a border; slots arrange without overlapping and can be selected individually.
+                  </p>
+                  <button
+                    type="button"
+                    className="pub-btn pub-btn-primary w-full justify-center text-xs"
+                    onClick={handleSyncAdsAcrossMonths}
+                    disabled={!currentMonth?.ads.some(
+                      (ad) => ad.zone === 'outer' && ad.placementType !== 'left_column'
+                    )}
+                    title="Copy only outer-border ads, positions, and border settings to all 12 months"
+                  >
+                    <Layers size={13} /> Sync Outer Border Ads to All 12 Months
+                  </button>
+                  <p className="text-[10px] text-stone-500">
+                    Date-section ads stay unique to each month. Select the month with the border layout you want; syncing replaces only other months' outer ads and border sizes.
+                  </p>
                 </div>
 
                 {/* List of placed ads */}
@@ -1850,6 +2144,137 @@ export const CalendarStudio: React.FC = () => {
         )}
       </div>
 
+      {isExportPreviewOpen && activeCalendar && previewMonth && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100000] flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setIsExportPreviewOpen(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="calendar-export-preview-title"
+            className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-5xl max-h-[calc(100vh-1.5rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex items-start justify-between gap-4 p-4 sm:p-5 border-b border-stone-200">
+              <div>
+                <h2 id="calendar-export-preview-title" className="text-lg font-bold text-stone-900 m-0">
+                  Export preview
+                </h2>
+                <p className="text-xs text-stone-500 mt-1 mb-0">
+                  Review a month before downloading. Full calendar PDF includes all 12 months.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsExportPreviewOpen(false)}
+                className="p-2 rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-900"
+                aria-label="Close export preview"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-stone-100">
+              <button
+                type="button"
+                onClick={() => setPreviewMonthIndex((index) => Math.max(0, index - 1))}
+                disabled={previewMonthIndex === 0}
+                className="p-2 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Preview previous month"
+              >
+                <ChevronLeft size={17} />
+              </button>
+              <select
+                value={previewMonthIndex}
+                onChange={(event) => setPreviewMonthIndex(Number(event.target.value))}
+                className="min-w-36 px-3 py-2 text-sm font-semibold text-stone-800 bg-white border border-stone-300 rounded-lg"
+                aria-label="Select month to preview"
+              >
+                {activeCalendar.months.map((month, index) => (
+                  <option key={`${month.monthName}-${index}`} value={index}>
+                    {month.monthName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewMonthIndex((index) => Math.min(activeCalendar.months.length - 1, index + 1))
+                }
+                disabled={previewMonthIndex >= activeCalendar.months.length - 1}
+                className="p-2 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Preview next month"
+              >
+                <ChevronRight size={17} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-auto bg-stone-100 p-3 sm:p-5 flex justify-center">
+              <div
+                className="shrink-0"
+                style={{
+                  width: previewDimensions.width * previewScale,
+                  height: previewDimensions.height * previewScale,
+                }}
+              >
+                <div
+                  style={{
+                    width: previewDimensions.width,
+                    height: previewDimensions.height,
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: 'top left',
+                  }}
+                >
+                  <CalendarSheet
+                    id="calendar-export-preview-sheet"
+                    month={previewMonth}
+                    scale={1}
+                    interactive={false}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <footer className="flex flex-wrap items-center justify-end gap-2 p-4 sm:px-5 border-t border-stone-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsExportPreviewOpen(false);
+                  void handleExportMonthPng(previewMonth);
+                }}
+                className="pub-btn pub-btn-secondary text-xs py-2 px-3"
+              >
+                <ImageIcon size={14} />
+                Export PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsExportPreviewOpen(false);
+                  void handleExportMonthPdf(previewMonth);
+                }}
+                className="pub-btn pub-btn-secondary text-xs py-2 px-3"
+              >
+                <FileDown size={14} />
+                Month PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsExportPreviewOpen(false);
+                  void handleExportAll12MonthsPdf();
+                }}
+                className="pub-btn pub-btn-primary text-xs py-2 px-3"
+              >
+                <Download size={14} />
+                Full 12-Month PDF
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
       {/* ========================================================
           EXPORT / EXTRACTION PROGRESS MODAL
           ======================================================== */}
@@ -1891,11 +2316,14 @@ export const CalendarStudio: React.FC = () => {
         onClose={() => setIsListModalOpen(false)}
         calendars={calendars}
         activeCalendarId={activeCalendar?.id || null}
+        activeMonthIndex={activeMonthIndex}
         onSelectCalendar={(cal) => {
           setActiveCalendar(cal);
           setActiveMonthIndex(0);
           setSelectedAdId(null);
         }}
+        onCopyPublicLink={handleCopyPublicCalendarLink}
+        onOpenPublicLink={handleOpenPublicCalendar}
         onCreateNew={handleCreateNewCalendar}
         onDuplicate={handleDuplicateCalendar}
         onDelete={handleDeleteCalendar}

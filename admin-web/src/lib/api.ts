@@ -1,6 +1,7 @@
 import type { DefaultFunctionArgs, FunctionReference } from 'convex/server';
 
 import type { AppNotification, Article, Payment, PublicationInfo, Reporter } from '../types';
+import type { CalendarProject } from '../types/calendar';
 import type { Publication } from '../types/publication';
 
 type Query<Args extends DefaultFunctionArgs, Result> = FunctionReference<'query', 'public', Args, Result>;
@@ -45,5 +46,9 @@ export const api = {
     upsert: mutation<{ publication: Publication }>('publications:upsert'),
     patch: mutation<{ id: string; patch: Partial<Publication> }>('publications:patch'),
     remove: mutation<{ id: string }>('publications:remove'),
+  },
+  calendars: {
+    get: query<{ id: string }, CalendarProject | null>('calendars:get'),
+    upsert: mutation<{ calendar: CalendarProject }, CalendarProject>('calendars:upsert'),
   },
 };

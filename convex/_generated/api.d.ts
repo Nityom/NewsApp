@@ -12,6 +12,7 @@ import type * as articleCleanup from "../articleCleanup.js";
 import type * as articleCleanupData from "../articleCleanupData.js";
 import type * as articles from "../articles.js";
 import type * as authUtils from "../authUtils.js";
+import type * as calendars from "../calendars.js";
 import type * as crons from "../crons.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   articleCleanupData: typeof articleCleanupData;
   articles: typeof articles;
   authUtils: typeof authUtils;
+  calendars: typeof calendars;
   crons: typeof crons;
   helpers: typeof helpers;
   http: typeof http;

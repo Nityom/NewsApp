@@ -31,6 +31,7 @@ The application includes fallbacks for the existing project configuration. For d
 
 ```bash
 VITE_CONVEX_URL=https://quirky-rooster-395.convex.cloud
+VITE_CALENDAR_CONVEX_URL=https://pastel-gnu-46.convex.cloud
 VITE_FIREBASE_API_KEY=your_firebase_web_api_key
 VITE_FIREBASE_AUTH_DOMAIN=education-news-7f9bf.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=education-news-7f9bf
@@ -41,7 +42,7 @@ VITE_CLOUDINARY_CLOUD_NAME=dmjetilgd
 VITE_CLOUDINARY_UPLOAD_PRESET=ih6tkxko
 ```
 
-Firebase web API keys are public client identifiers. Convex permissions and Firebase security rules must enforce access.
+`VITE_CONVEX_URL` remains the existing application backend. `VITE_CALENDAR_CONVEX_URL` points only calendar reads and sync to the separate calendar deployment; it defaults to the URL shown above. Firebase web API keys are public client identifiers. Convex permissions and Firebase security rules must enforce access.
 
 ## Development
 

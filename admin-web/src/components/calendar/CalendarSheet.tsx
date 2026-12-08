@@ -2,14 +2,12 @@ import React, { useEffect, useState } from 'react';
 import type { CalendarAdElement, CalendarMonth } from '../../types/calendar';
 import { DraggableResizableBox } from '../publications/DraggableResizableBox';
 import { Upload } from 'lucide-react';
-
-/** A4 dimensions in px at 96dpi / CSS px */
-export const A4_W = 595;
-export const A4_H = 842;
+import { A4_H, A4_W, getCalendarSheetDimensions } from './calendarLayout';
 
 interface CalendarSheetProps {
   month: CalendarMonth;
   scale?: number;
+  scaleOrigin?: 'top left' | 'top center';
   interactive?: boolean;
   selectedAdId?: string | null;
   onSelectAdId?: (id: string | null) => void;
@@ -26,6 +24,7 @@ interface CalendarSheetProps {
 export const CalendarSheet: React.FC<CalendarSheetProps> = ({
   month,
   scale = 1,
+  scaleOrigin = 'top center',
   interactive = true,
   selectedAdId = null,
   onSelectAdId,
@@ -53,14 +52,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
   const outerAds = month.ads.filter((a) => a.zone === 'outer' && a.placementType !== 'left_column');
 
   // Keep the frame large enough for both its margins and any resized outer ad.
-  const totalW = Math.max(
-    A4_W + bRight,
-    ...outerAds.map((ad) => Math.ceil(ad.x + ad.width))
-  );
-  const totalH = Math.max(
-    A4_H + bTop + bBottom,
-    ...outerAds.map((ad) => Math.ceil(ad.y + ad.height))
-  );
+  const { width: totalW, height: totalH } = getCalendarSheetDimensions(month);
 
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -94,7 +86,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
     <div
       style={{
         transform: scale !== 1 ? `scale(${scale})` : undefined,
-        transformOrigin: 'top center',
+        transformOrigin: scaleOrigin,
         width: totalW,
         height: totalH,
         flexShrink: 0,

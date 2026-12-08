@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Bell,
@@ -15,10 +15,14 @@ import {
   Smartphone,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { CalendarMonth, CalendarProject, CalendarReminder, ReminderTag } from '../types/calendar';
 import { getAllCalendars, getCalendar } from '../lib/calendarStorage';
+import { getPublishedCalendar } from '../lib/calendarCloud';
 import { CalendarSheet } from '../components/calendar/CalendarSheet';
+import { getCalendarSheetDimensions } from '../components/calendar/calendarLayout';
 import {
   deleteReminder,
   downloadIcsCalendarFile,
@@ -43,6 +47,14 @@ const TAG_STYLES: Record<ReminderTag, { bg: string; text: string; label: string 
   reminder: { bg: 'bg-purple-100 border-purple-300', text: 'text-purple-800', label: 'Reminder' },
 };
 
+const PUBLIC_META_SELECTORS = [
+  'meta[name="description"]',
+  'meta[property="og:title"]',
+  'meta[property="og:description"]',
+  'meta[name="twitter:title"]',
+  'meta[name="twitter:description"]',
+];
+
 export const PublicCalendarPage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -51,11 +63,17 @@ export const PublicCalendarPage: React.FC = () => {
   const [activeCalendar, setActiveCalendar] = useState<CalendarProject | null>(null);
   const [activeMonthIndex, setActiveMonthIndex] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [calendarViewportWidth, setCalendarViewportWidth] = useState(0);
+  const [calendarZoom, setCalendarZoom] = useState(1);
+  const calendarViewportRef = useRef<HTMLDivElement>(null);
 
   // Reminders State (Saved Locally on Device)
   const [reminders, setReminders] = useState<CalendarReminder[]>([]);
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
-  const [isReminderPanelOpen, setIsReminderPanelOpen] = useState(true);
+  const [isReminderPanelOpen, setIsReminderPanelOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 768
+  );
 
   // Notification & Alarm Preferences (Option 1 & Option 2)
   const [notificationPermitted, setNotificationPermitted] = useState<boolean>(
@@ -74,24 +92,94 @@ export const PublicCalendarPage: React.FC = () => {
 
   // Export state
   const [isExporting, setIsExporting] = useState(false);
+  const originalMetadata = useRef<{
+    title: string;
+    tags: Array<{ element: HTMLMetaElement; content: string | null }>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!originalMetadata.current) {
+      originalMetadata.current = {
+        title: document.title,
+        tags: PUBLIC_META_SELECTORS.flatMap((selector) => {
+          const element = document.head.querySelector<HTMLMetaElement>(selector);
+          return element ? [{ element, content: element.getAttribute('content') }] : [];
+        }),
+      };
+    }
+
+    const year = activeCalendar?.year ?? 2027;
+    const brandTitle = `Education News Calendar ${year}`;
+    const projectTitle = activeCalendar?.title.trim();
+    const title = projectTitle && projectTitle.toLowerCase() !== brandTitle.toLowerCase()
+      ? `${projectTitle} | ${brandTitle}`
+      : brandTitle;
+    const monthName = activeCalendar?.months[activeMonthIndex]?.monthName;
+    const description = activeCalendar
+      ? `${activeCalendar.title} — ${monthName ?? 'calendar'} ${year}. View and share this month.`
+      : 'View and share the Education News 2027 calendar by month.';
+
+    document.title = title;
+    document.head.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute('content', description);
+    document.head.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.setAttribute('content', title);
+    document.head.querySelector<HTMLMetaElement>('meta[property="og:description"]')?.setAttribute('content', description);
+    document.head.querySelector<HTMLMetaElement>('meta[name="twitter:title"]')?.setAttribute('content', title);
+    document.head.querySelector<HTMLMetaElement>('meta[name="twitter:description"]')?.setAttribute('content', description);
+  }, [activeCalendar, activeMonthIndex]);
+
+  useEffect(() => () => {
+    const original = originalMetadata.current;
+    if (!original) return;
+    document.title = original.title;
+    original.tags.forEach(({ element, content }) => {
+      if (content === null) element.removeAttribute('content');
+      else element.setAttribute('content', content);
+    });
+  }, []);
+
+  useEffect(() => {
+    const viewport = calendarViewportRef.current;
+    if (!viewport) return;
+
+    const observer = new ResizeObserver(() => {
+      setCalendarViewportWidth(viewport.clientWidth);
+    });
+    observer.observe(viewport);
+    setCalendarViewportWidth(viewport.clientWidth);
+    return () => observer.disconnect();
+  }, [loading]);
 
   // Load Calendars
   useEffect(() => {
     async function loadData() {
       setLoading(true);
+      setActiveCalendar(null);
+      setLoadError(null);
       try {
-        const list = await getAllCalendars();
-        setCalendars(list);
-
         if (id) {
-          const specific = await getCalendar(id);
+          let specific: CalendarProject | null = null;
+          try {
+            specific = await getPublishedCalendar(id);
+          } catch (error) {
+            console.error('Failed to load published calendar:', error);
+            setLoadError('The public calendar service is temporarily unavailable.');
+          }
+          if (!specific) {
+            specific = await getCalendar(id);
+          }
           if (specific) {
             setActiveCalendar(specific);
-          } else if (list.length > 0) {
-            setActiveCalendar(list[0]);
+            setCalendars([specific]);
+          } else {
+            setCalendars([]);
+            setLoadError((current) =>
+              current || 'This calendar has not been synced or does not exist.'
+            );
           }
-        } else if (list.length > 0) {
-          setActiveCalendar(list[0]);
+        } else {
+          const list = await getAllCalendars();
+          setCalendars(list);
+          setActiveCalendar(list[0] ?? null);
         }
       } catch (err) {
         console.error('Failed to load public calendar:', err);
@@ -252,6 +340,13 @@ export const PublicCalendarPage: React.FC = () => {
   };
 
   const currentMonth: CalendarMonth | null = activeCalendar?.months[activeMonthIndex] || null;
+  const sheetDimensions = currentMonth
+    ? getCalendarSheetDimensions(currentMonth)
+    : { width: 595, height: 842 };
+  const fitScale = calendarViewportWidth > 0
+    ? Math.min(0.95, (calendarViewportWidth - 16) / sheetDimensions.width)
+    : 0.95;
+  const sheetScale = Math.min(1.5, fitScale * calendarZoom);
   const monthReminders = reminders.filter((r) => r.monthIndex === activeMonthIndex);
   const todayDueReminders = getDueRemindersToday(reminders);
 
@@ -271,7 +366,7 @@ export const PublicCalendarPage: React.FC = () => {
         <CalendarDays size={48} className="text-stone-400 mb-3" />
         <h2 className="text-lg font-bold text-stone-800">Calendar Not Found</h2>
         <p className="text-xs text-stone-500 max-w-sm mb-4">
-          The requested calendar could not be loaded or has not been published yet.
+          {loadError || 'The requested calendar could not be loaded from this browser.'}
         </p>
         <a href="/" className="pub-btn pub-btn-primary text-xs">
           Return to Home
@@ -285,15 +380,15 @@ export const PublicCalendarPage: React.FC = () => {
       {/* ========================================================
           PUBLIC TOP BAR
           ======================================================== */}
-      <header className="bg-white border-b border-stone-200 sticky top-0 z-40 shadow-xs px-4 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <header className="bg-white border-b border-stone-200 sticky top-0 z-40 shadow-xs px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-xs font-bold shrink-0">
             <CalendarDays size={20} />
           </div>
 
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-black text-stone-900 m-0">
+              <h1 className="text-base font-black text-stone-900 m-0 truncate max-w-[48vw] sm:max-w-none">
                 {activeCalendar.title}
               </h1>
               <span className="text-[11px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-300">
@@ -307,7 +402,7 @@ export const PublicCalendarPage: React.FC = () => {
         </div>
 
         {/* Calendar Switcher (if multiple available) & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 w-full sm:w-auto overflow-x-auto">
           {calendars.length > 1 && (
             <select
               value={activeCalendar.id}
@@ -327,7 +422,7 @@ export const PublicCalendarPage: React.FC = () => {
 
           <button
             type="button"
-            className="pub-btn pub-btn-secondary text-xs"
+            className="pub-btn pub-btn-secondary text-xs min-h-10"
             onClick={handleShareCalendar}
             title="Share Public Link"
           >
@@ -336,7 +431,7 @@ export const PublicCalendarPage: React.FC = () => {
 
           <button
             type="button"
-            className="pub-btn pub-btn-secondary text-xs"
+            className="pub-btn pub-btn-secondary text-xs min-h-10"
             onClick={handleExportMonthPng}
             disabled={isExporting}
             title="Download this month as image"
@@ -346,7 +441,7 @@ export const PublicCalendarPage: React.FC = () => {
 
           <button
             type="button"
-            className="pub-btn pub-btn-secondary text-xs"
+            className="pub-btn pub-btn-secondary text-xs min-h-10"
             onClick={handleExportMonthPdf}
             disabled={isExporting}
             title="Download this month as PDF"
@@ -356,7 +451,7 @@ export const PublicCalendarPage: React.FC = () => {
 
           <button
             type="button"
-            className={`pub-btn text-xs ${
+            className={`pub-btn text-xs min-h-10 ${
               isReminderPanelOpen ? 'pub-btn-primary' : 'pub-btn-secondary'
             }`}
             onClick={() => setIsReminderPanelOpen((prev) => !prev)}
@@ -404,8 +499,8 @@ export const PublicCalendarPage: React.FC = () => {
       {/* ========================================================
           MONTH SELECTOR TABS (12 MONTHS)
           ======================================================== */}
-      <nav className="bg-white border-b border-stone-200 px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto shrink-0 shadow-2xs">
-        <div className="flex items-center gap-1">
+      <nav className="bg-white border-b border-stone-200 px-2 sm:px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 shadow-2xs">
+        <div className="flex items-center gap-1 w-full sm:w-auto min-w-0">
           <button
             type="button"
             onClick={handlePrevMonth}
@@ -415,7 +510,7 @@ export const PublicCalendarPage: React.FC = () => {
             <ChevronLeft size={18} />
           </button>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 flex-1">
             {activeCalendar.months.map((month, idx) => {
               const isActive = activeMonthIndex === idx;
               const count = reminders.filter((r) => r.monthIndex === idx).length;
@@ -458,7 +553,7 @@ export const PublicCalendarPage: React.FC = () => {
 
         <button
           type="button"
-          className="pub-btn pub-btn-primary text-xs shrink-0"
+          className="pub-btn pub-btn-primary text-xs shrink-0 self-end sm:self-auto min-h-10"
           onClick={() => {
             setNewDay(1);
             setIsReminderModalOpen(true);
@@ -471,17 +566,54 @@ export const PublicCalendarPage: React.FC = () => {
       {/* ========================================================
           PAGE BODY: CENTER CALENDAR SHEET + SIDE REMINDER PANEL
           ======================================================== */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="relative flex-1 flex overflow-hidden min-h-0">
         {/* Main Calendar View Area */}
-        <div className="flex-1 overflow-auto p-4 md:p-8 flex flex-col items-center justify-start">
+        <div
+          ref={calendarViewportRef}
+          className="flex-1 min-w-0 overflow-auto p-2 sm:p-4 md:p-8 flex flex-col items-center justify-start"
+        >
+          <div className="sticky top-0 z-10 mb-2 flex items-center gap-1 self-end rounded-xl border border-stone-200 bg-white/95 p-1 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setCalendarZoom((zoom) => Math.max(0.7, Number((zoom - 0.15).toFixed(2))))}
+              className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100"
+              aria-label="Zoom out calendar"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <span className="min-w-12 text-center text-[11px] font-bold text-stone-700">
+              {Math.round(sheetScale * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => setCalendarZoom((zoom) => Math.min(2.5, Number((zoom + 0.15).toFixed(2))))}
+              className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100"
+              aria-label="Zoom in calendar"
+            >
+              <ZoomIn size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarZoom(1)}
+              className="px-2 py-1 text-[11px] font-bold text-stone-700 hover:bg-stone-100 rounded-lg"
+            >
+              Fit
+            </button>
+          </div>
           {currentMonth ? (
             <div
-              id="public-calendar-sheet-container"
-              className="relative shadow-2xl rounded-sm transition-transform duration-100 mb-12"
+              className="relative mb-12"
+              style={{
+                width: sheetDimensions.width * sheetScale,
+                height: sheetDimensions.height * sheetScale,
+                flexShrink: 0,
+              }}
             >
               <CalendarSheet
                 month={currentMonth}
-                scale={0.95}
+                id="public-calendar-sheet-container"
+                scale={sheetScale}
+                scaleOrigin="top left"
                 interactive={false}
               />
             </div>
@@ -492,7 +624,7 @@ export const PublicCalendarPage: React.FC = () => {
 
         {/* Right Side: Device-Local Reminders & Notes Panel */}
         {isReminderPanelOpen && (
-          <aside className="w-80 md:w-96 bg-white border-l border-stone-200 flex flex-col shrink-0 shadow-lg z-30 h-full overflow-hidden">
+          <aside className="absolute inset-x-0 bottom-0 z-30 flex h-[65dvh] max-h-[65dvh] w-full flex-col overflow-hidden border-t border-stone-200 bg-white shadow-lg md:relative md:inset-auto md:h-full md:max-h-none md:w-80 md:shrink-0 md:border-l md:border-t-0 lg:w-96">
             {/* Header */}
             <div className="p-4 border-b border-stone-200 bg-stone-50/80 flex items-center justify-between shrink-0">
               <div>

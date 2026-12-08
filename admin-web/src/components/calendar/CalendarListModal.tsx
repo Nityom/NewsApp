@@ -15,7 +15,10 @@ interface CalendarListModalProps {
   onClose: () => void;
   calendars: CalendarProject[];
   activeCalendarId: string | null;
+  activeMonthIndex: number;
   onSelectCalendar: (calendar: CalendarProject) => void;
+  onCopyPublicLink: (calendar: CalendarProject, monthIndex: number) => void;
+  onOpenPublicLink: (calendar: CalendarProject, monthIndex: number) => void;
   onCreateNew: () => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -26,18 +29,19 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
   onClose,
   calendars,
   activeCalendarId,
+  activeMonthIndex,
   onSelectCalendar,
+  onCopyPublicLink,
+  onOpenPublicLink,
   onCreateNew,
   onDuplicate,
   onDelete,
 }) => {
   if (!isOpen) return null;
 
-  const handleCopyPublicLink = (id: string, e: React.MouseEvent) => {
+  const handleCopyPublicLink = (calendar: CalendarProject, monthIndex: number, e: React.MouseEvent) => {
     e.stopPropagation();
-    const url = `${window.location.origin}/calendar/${id}`;
-    void navigator.clipboard.writeText(url);
-    alert(`Public calendar link copied to clipboard:\n${url}`);
+    onCopyPublicLink(calendar, monthIndex);
   };
 
   return (
@@ -92,6 +96,7 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
           ) : (
             calendars.map((cal) => {
               const isActive = cal.id === activeCalendarId;
+              const publicMonthIndex = isActive ? activeMonthIndex : 0;
               const monthsWithBg = cal.months.filter((m) => Boolean(m.backgroundImageUrl)).length;
               const totalAds = cal.months.reduce((acc, m) => acc + m.ads.length, 0);
 
@@ -147,19 +152,18 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
                       type="button"
                       className="pub-thumb-btn"
                       title="Copy Public Link"
-                      onClick={(e) => handleCopyPublicLink(cal.id, e)}
+                      onClick={(e) => handleCopyPublicLink(cal, publicMonthIndex, e)}
                     >
                       <Share2 size={15} />
                     </button>
-                    <a
-                      href={`/calendar/${cal.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
                       className="pub-thumb-btn"
                       title="Open Public Viewer"
+                      onClick={() => onOpenPublicLink(cal, publicMonthIndex)}
                     >
                       <ExternalLink size={15} />
-                    </a>
+                    </button>
                     <button
                       type="button"
                       className="pub-thumb-btn"

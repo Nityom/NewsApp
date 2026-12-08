@@ -34,4 +34,6 @@ export default defineSchema({
   settings: defineTable({ key: v.string(), data: v.any() }).index('by_key', ['key']),
   publications: defineTable({ id: v.string(), data: v.any() })
     .index('by_external_id', ['id']),
+  calendars: defineTable({ id: v.string(), data: v.any() })
+    .index('by_external_id', ['id']),
 });

@@ -45,6 +45,29 @@ import {
 import { CalendarSheet } from './CalendarSheet';
 import { CalendarListModal } from './CalendarListModal';
 
+const CSS_PIXELS_PER_INCH = 96;
+
+const pxToInches = (pixels: number) => Number((pixels / CSS_PIXELS_PER_INCH).toFixed(2));
+const inchesToPx = (inches: number) => Math.round(inches * CSS_PIXELS_PER_INCH);
+const formatInches = (pixels: number) => `${pxToInches(pixels).toFixed(2)} in`;
+
+const getCanvasDimensions = (month: CalendarMonth) => {
+  const hasRight = month.showRightBorder ?? (month.outerBorderWidth === undefined || month.outerBorderWidth > 0);
+  const hasTop = month.showTopBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
+  const hasBottom = month.showBottomBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
+  const bRight = hasRight ? (month.outerBorderRight ?? month.outerBorderWidth ?? 160) : 0;
+  const bTop = hasTop ? (month.outerBorderTop ?? month.outerBorderHeight ?? 80) : 0;
+  const bBottom = hasBottom ? (month.outerBorderBottom ?? month.outerBorderHeight ?? 80) : 0;
+  const outerAds = month.ads.filter(
+    (ad) => ad.zone === 'outer' && ad.placementType !== 'left_column'
+  );
+
+  return {
+    width: Math.max(595 + bRight, ...outerAds.map((ad) => Math.ceil(ad.x + ad.width))),
+    height: Math.max(842 + bTop + bBottom, ...outerAds.map((ad) => Math.ceil(ad.y + ad.height))),
+  };
+};
+
 export const CalendarStudio: React.FC = () => {
   const [calendars, setCalendars] = useState<CalendarProject[]>([]);
   const [activeCalendar, setActiveCalendar] = useState<CalendarProject | null>(null);
@@ -122,7 +145,7 @@ export const CalendarStudio: React.FC = () => {
         ads: [],
         outerBorderWidth: 160,
         outerBorderHeight: 80,
-        showLeftBorder: true,
+        showLeftBorder: false,
         showRightBorder: true,
         showTopBorder: true,
         showBottomBorder: true,
@@ -142,8 +165,29 @@ export const CalendarStudio: React.FC = () => {
   const updateCurrentMonth = (updater: (prev: CalendarMonth) => CalendarMonth) => {
     if (!activeCalendar || !currentMonth) return;
     const updatedMonth = updater(currentMonth);
-    const updatedMonths = [...activeCalendar.months];
-    updatedMonths[activeMonthIndex] = updatedMonth;
+    const borderChanged =
+      updatedMonth.outerBorderWidth !== currentMonth.outerBorderWidth ||
+      updatedMonth.outerBorderHeight !== currentMonth.outerBorderHeight ||
+      updatedMonth.showRightBorder !== currentMonth.showRightBorder ||
+      updatedMonth.showTopBorder !== currentMonth.showTopBorder ||
+      updatedMonth.showBottomBorder !== currentMonth.showBottomBorder;
+    const sharedBorderSettings = {
+      outerBorderWidth: updatedMonth.outerBorderWidth,
+      outerBorderHeight: updatedMonth.outerBorderHeight,
+      outerBorderRight: updatedMonth.outerBorderWidth,
+      outerBorderTop: updatedMonth.outerBorderHeight,
+      outerBorderBottom: updatedMonth.outerBorderHeight,
+      showLeftBorder: false,
+      showRightBorder: updatedMonth.showRightBorder,
+      showTopBorder: updatedMonth.showTopBorder,
+      showBottomBorder: updatedMonth.showBottomBorder,
+    };
+    const updatedMonths = activeCalendar.months.map((month, index) => {
+      const monthToUpdate = index === activeMonthIndex ? updatedMonth : month;
+      return borderChanged
+        ? { ...monthToUpdate, ...sharedBorderSettings }
+        : monthToUpdate;
+    });
 
     const updatedCal: CalendarProject = {
       ...activeCalendar,
@@ -155,22 +199,38 @@ export const CalendarStudio: React.FC = () => {
     void saveCalendar(updatedCal);
   };
 
+  const updateAdAcrossMonths = (adId: string, updater: (ad: CalendarAdElement) => CalendarAdElement) => {
+    if (!activeCalendar || !currentMonth) return;
+    const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
+    if (!targetAd) return;
+
+    const updatedMonths = activeCalendar.months.map((month, index) => ({
+      ...month,
+      ads: month.ads.map((ad) => {
+        const matches = targetAd.sharedId
+          ? ad.sharedId === targetAd.sharedId
+          : index === activeMonthIndex && ad.id === adId;
+        return matches ? updater(ad) : ad;
+      }),
+    }));
+    const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+    setActiveCalendar(updatedCal);
+    void saveCalendar(updatedCal);
+  };
+
   // 1-Click Preset Border Ad Adders
   const handleAddPresetAd = (type: CalendarAdPlacement, zone: 'inner' | 'outer' = 'inner') => {
-    if (!currentMonth) return;
+    if (!activeCalendar || !currentMonth) return;
 
-    const hasLeft = currentMonth.showLeftBorder ?? (currentMonth.outerBorderWidth === undefined || currentMonth.outerBorderWidth > 0);
     const hasRight = currentMonth.showRightBorder ?? (currentMonth.outerBorderWidth === undefined || currentMonth.outerBorderWidth > 0);
     const hasTop = currentMonth.showTopBorder ?? (currentMonth.outerBorderHeight === undefined || currentMonth.outerBorderHeight > 0);
     const hasBottom = currentMonth.showBottomBorder ?? (currentMonth.outerBorderHeight === undefined || currentMonth.outerBorderHeight > 0);
 
-    const bLeft = hasLeft ? (currentMonth.outerBorderLeft ?? currentMonth.outerBorderWidth ?? 160) : 0;
     const bRight = hasRight ? (currentMonth.outerBorderRight ?? currentMonth.outerBorderWidth ?? 160) : 0;
     const bTop = hasTop ? (currentMonth.outerBorderTop ?? currentMonth.outerBorderHeight ?? 80) : 0;
     const bBottom = hasBottom ? (currentMonth.outerBorderBottom ?? currentMonth.outerBorderHeight ?? 80) : 0;
 
-    const totalW = 595 + bLeft + bRight;
-    const totalH = 842 + bTop + bBottom;
+    const { width: totalW, height: totalH } = getCanvasDimensions(currentMonth);
 
     let coords = { x: 50, y: 50, width: 200, height: 100, label: 'Ad Banner' };
 
@@ -188,12 +248,9 @@ export const CalendarStudio: React.FC = () => {
             label: 'Bottom Border Ad',
           };
           break;
-        case 'left_column':
-          coords = { x: 0, y: bTop, width: bLeft > 0 ? bLeft : 160, height: 842, label: 'Left Column Ad' };
-          break;
         case 'right_column':
           coords = {
-            x: bLeft + 595,
+            x: 595,
             y: bTop,
             width: bRight > 0 ? bRight : 160,
             height: 842,
@@ -204,7 +261,7 @@ export const CalendarStudio: React.FC = () => {
           coords = {
             x: 10,
             y: 10,
-            width: bLeft > 0 ? bLeft - 20 : 140,
+            width: 140,
             height: 120,
             label: 'Outer Border Ad',
           };
@@ -217,9 +274,6 @@ export const CalendarStudio: React.FC = () => {
           break;
         case 'right_column':
           coords = { x: 450, y: 140, width: 145, height: 220, label: 'Right Sidebar Ad' };
-          break;
-        case 'left_column':
-          coords = { x: 0, y: 140, width: 145, height: 220, label: 'Left Sidebar Ad' };
           break;
         case 'bottom_strip':
           coords = { x: 0, y: 670, width: 595, height: 172, label: 'Bottom Strip Ad' };
@@ -235,7 +289,8 @@ export const CalendarStudio: React.FC = () => {
     }
 
     const newAd: CalendarAdElement = {
-      id: `ad_${Date.now()}`,
+      id: `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sharedId: `shared_ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       x: coords.x,
       y: coords.y,
       width: coords.width,
@@ -248,12 +303,17 @@ export const CalendarStudio: React.FC = () => {
       zIndex: zone === 'outer' ? 30 : 20,
     };
 
-    updateCurrentMonth((m) => ({
-      ...m,
-      ads: [...m.ads, newAd],
+    const updatedMonths = activeCalendar.months.map((month, index) => ({
+      ...month,
+      ads: [
+        ...month.ads,
+        { ...newAd, id: `${newAd.sharedId}_${index}` },
+      ],
     }));
-
-    setSelectedAdId(newAd.id);
+    const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+    setActiveCalendar(updatedCal);
+    void saveCalendar(updatedCal);
+    setSelectedAdId(`${newAd.sharedId}_${activeMonthIndex}`);
   };
 
   // Update Ad Coordinates (from react-rnd drag & resize)
@@ -261,18 +321,29 @@ export const CalendarStudio: React.FC = () => {
     adId: string,
     coords: { x: number; y: number; width: number; height: number }
   ) => {
-    updateCurrentMonth((m) => ({
-      ...m,
-      ads: m.ads.map((ad) => (ad.id === adId ? { ...ad, ...coords } : ad)),
+    updateAdAcrossMonths(adId, (ad) => ({
+      ...ad,
+      ...coords,
+      ...(ad.zone === 'outer' ? { x: Math.max(0, coords.x), y: Math.max(0, coords.y) } : {}),
     }));
   };
 
   // Delete Ad
   const handleDeleteAd = (adId: string) => {
-    updateCurrentMonth((m) => ({
-      ...m,
-      ads: m.ads.filter((ad) => ad.id !== adId),
+    if (!activeCalendar || !currentMonth) return;
+    const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
+    if (!targetAd) return;
+    const updatedMonths = activeCalendar.months.map((month, index) => ({
+      ...month,
+      ads: month.ads.filter((ad) =>
+        targetAd.sharedId
+          ? ad.sharedId !== targetAd.sharedId
+          : index !== activeMonthIndex || ad.id !== adId
+      ),
     }));
+    const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+    setActiveCalendar(updatedCal);
+    void saveCalendar(updatedCal);
     if (selectedAdId === adId) {
       setSelectedAdId(null);
     }
@@ -287,24 +358,20 @@ export const CalendarStudio: React.FC = () => {
       const files = Array.from(fileList);
       const dataUrls = await Promise.all(files.map(readImageFileAsDataUrl));
 
-      updateCurrentMonth((m) => ({
-        ...m,
-        ads: m.ads.map((ad) => {
-          if (ad.id !== adId) return ad;
-          const currentImages = (ad.images && ad.images.length > 0)
-            ? ad.images
-            : (ad.imageUrl ? [ad.imageUrl] : []);
-          const updated = [...currentImages, ...dataUrls];
-          return {
-            ...ad,
-            images: updated,
-            imageUrl: updated[0] || ad.imageUrl,
-            scrollInterval: ad.scrollInterval ?? 3.5,
-            scrollMode: ad.scrollMode ?? 'carousel',
-            label: ad.label || files[0].name.replace(/\.[^/.]+$/, ''),
-          };
-        }),
-      }));
+      updateAdAcrossMonths(adId, (ad) => {
+        const currentImages = (ad.images && ad.images.length > 0)
+          ? ad.images
+          : (ad.imageUrl ? [ad.imageUrl] : []);
+        const updated = [...currentImages, ...dataUrls];
+        return {
+          ...ad,
+          images: updated,
+          imageUrl: updated[0] || ad.imageUrl,
+          scrollInterval: ad.scrollInterval ?? 3.5,
+          scrollMode: ad.scrollMode ?? 'carousel',
+          label: ad.label || files[0].name.replace(/\.[^/.]+$/, ''),
+        };
+      });
     } catch (err) {
       console.error('Failed to read ad image(s):', err);
       alert('Could not read the uploaded ad image file(s).');
@@ -314,31 +381,24 @@ export const CalendarStudio: React.FC = () => {
   };
 
   const handleRemoveAdImage = (adId: string, imageIndex: number) => {
-    updateCurrentMonth((m) => ({
-      ...m,
-      ads: m.ads.map((ad) => {
-        if (ad.id !== adId) return ad;
-        const currentList = (ad.images && ad.images.length > 0)
-          ? ad.images
-          : (ad.imageUrl ? [ad.imageUrl] : []);
-        const filtered = currentList.filter((_, idx) => idx !== imageIndex);
-        return {
-          ...ad,
-          images: filtered,
-          imageUrl: filtered[0] || '',
-        };
-      }),
-    }));
+    updateAdAcrossMonths(adId, (ad) => {
+      const currentList = (ad.images && ad.images.length > 0)
+        ? ad.images
+        : (ad.imageUrl ? [ad.imageUrl] : []);
+      const filtered = currentList.filter((_, idx) => idx !== imageIndex);
+      return {
+        ...ad,
+        images: filtered,
+        imageUrl: filtered[0] || '',
+      };
+    });
   };
 
   const handleSetAdAutoScroll = (
     adId: string,
     updates: { scrollInterval?: number; scrollMode?: 'carousel' | 'marquee' }
   ) => {
-    updateCurrentMonth((m) => ({
-      ...m,
-      ads: m.ads.map((ad) => (ad.id === adId ? { ...ad, ...updates } : ad)),
-    }));
+    updateAdAcrossMonths(adId, (ad) => ({ ...ad, ...updates }));
   };
 
 
@@ -806,7 +866,9 @@ export const CalendarStudio: React.FC = () => {
           {activeCalendar?.months.map((month, idx) => {
             const isActive = activeMonthIndex === idx;
             const hasBg = Boolean(month.backgroundImageUrl);
-            const adCount = month.ads.length;
+            const adCount = month.ads.filter(
+              (ad) => ad.zone !== 'outer' || ad.placementType !== 'left_column'
+            ).length;
 
             return (
               <button
@@ -908,14 +970,6 @@ export const CalendarStudio: React.FC = () => {
               <button
                 type="button"
                 className="px-2.5 py-1 text-xs font-bold rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 transition-colors cursor-pointer"
-                onClick={() => handleAddPresetAd('left_column', 'outer')}
-                title="Add ad on left outside column"
-              >
-                Left Col
-              </button>
-              <button
-                type="button"
-                className="px-2.5 py-1 text-xs font-bold rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 transition-colors cursor-pointer"
                 onClick={() => handleAddPresetAd('right_column', 'outer')}
                 title="Add ad on right outside column"
               >
@@ -1008,12 +1062,7 @@ export const CalendarStudio: React.FC = () => {
                     value={selectedAd.label || ''}
                     onChange={(e) => {
                       const newLabel = e.target.value;
-                      updateCurrentMonth((m) => ({
-                        ...m,
-                        ads: m.ads.map((ad) =>
-                          ad.id === selectedAd.id ? { ...ad, label: newLabel } : ad
-                        ),
-                      }));
+                      updateAdAcrossMonths(selectedAd.id, (ad) => ({ ...ad, label: newLabel }));
                     }}
                     placeholder="e.g. Mangala Furniture Ad"
                   />
@@ -1157,14 +1206,7 @@ export const CalendarStudio: React.FC = () => {
                     <button
                       type="button"
                       className={`pub-btn text-xs py-1 px-1.5 justify-center ${(selectedAd.fit || 'fill') === 'fill' ? 'pub-btn-primary' : 'pub-btn-secondary'}`}
-                      onClick={() => {
-                        updateCurrentMonth((m) => ({
-                          ...m,
-                          ads: m.ads.map((ad) =>
-                            ad.id === selectedAd.id ? { ...ad, fit: 'fill' } : ad
-                          ),
-                        }));
-                      }}
+                      onClick={() => updateAdAcrossMonths(selectedAd.id, (ad) => ({ ...ad, fit: 'fill' }))}
                       title="Stretch edge-to-edge to fill slot"
                     >
                       Fill
@@ -1172,14 +1214,7 @@ export const CalendarStudio: React.FC = () => {
                     <button
                       type="button"
                       className={`pub-btn text-xs py-1 px-1.5 justify-center ${selectedAd.fit === 'cover' ? 'pub-btn-primary' : 'pub-btn-secondary'}`}
-                      onClick={() => {
-                        updateCurrentMonth((m) => ({
-                          ...m,
-                          ads: m.ads.map((ad) =>
-                            ad.id === selectedAd.id ? { ...ad, fit: 'cover' } : ad
-                          ),
-                        }));
-                      }}
+                      onClick={() => updateAdAcrossMonths(selectedAd.id, (ad) => ({ ...ad, fit: 'cover' }))}
                       title="Crop overflow to fill slot"
                     >
                       Cover
@@ -1187,14 +1222,7 @@ export const CalendarStudio: React.FC = () => {
                     <button
                       type="button"
                       className={`pub-btn text-xs py-1 px-1.5 justify-center ${selectedAd.fit === 'contain' ? 'pub-btn-primary' : 'pub-btn-secondary'}`}
-                      onClick={() => {
-                        updateCurrentMonth((m) => ({
-                          ...m,
-                          ads: m.ads.map((ad) =>
-                            ad.id === selectedAd.id ? { ...ad, fit: 'contain' } : ad
-                          ),
-                        }));
-                      }}
+                      onClick={() => updateAdAcrossMonths(selectedAd.id, (ad) => ({ ...ad, fit: 'contain' }))}
                       title="Fit inside without cropping"
                     >
                       Contain
@@ -1213,7 +1241,7 @@ export const CalendarStudio: React.FC = () => {
                         handleUpdateAdCoords(selectedAd.id, {
                           x: 0,
                           y: 0,
-                          width: 595,
+                          width: currentMonth ? getCanvasDimensions(currentMonth).width : 595,
                           height: 75,
                         })
                       }
@@ -1241,7 +1269,7 @@ export const CalendarStudio: React.FC = () => {
                         handleUpdateAdCoords(selectedAd.id, {
                           x: 0,
                           y: 670,
-                          width: 595,
+                          width: currentMonth ? getCanvasDimensions(currentMonth).width : 595,
                           height: 172,
                         })
                       }
@@ -1267,36 +1295,42 @@ export const CalendarStudio: React.FC = () => {
 
                 {/* Manual Coords Inputs */}
                 <div className="pub-control-group pt-1">
-                  <label className="text-xs font-bold text-stone-700">Dimensions (px)</label>
+                  <label className="text-xs font-bold text-stone-700">
+                    Dimensions (inches at 96 dpi)
+                  </label>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <span className="text-[10px] text-stone-500 block">Width</span>
+                      <span className="text-[10px] text-stone-500 block">Width (in)</span>
                       <input
                         type="number"
+                        min="0.42"
+                        step="0.01"
                         className="pub-input text-xs"
-                        value={selectedAd.width}
+                        value={pxToInches(selectedAd.width)}
                         onChange={(e) =>
                           handleUpdateAdCoords(selectedAd.id, {
                             x: selectedAd.x,
                             y: selectedAd.y,
-                            width: parseInt(e.target.value, 10) || 50,
+                            width: Math.max(40, inchesToPx(parseFloat(e.target.value) || 0)),
                             height: selectedAd.height,
                           })
                         }
                       />
                     </div>
                     <div>
-                      <span className="text-[10px] text-stone-500 block">Height</span>
+                      <span className="text-[10px] text-stone-500 block">Height (in)</span>
                       <input
                         type="number"
+                        min="0.31"
+                        step="0.01"
                         className="pub-input text-xs"
-                        value={selectedAd.height}
+                        value={pxToInches(selectedAd.height)}
                         onChange={(e) =>
                           handleUpdateAdCoords(selectedAd.id, {
                             x: selectedAd.x,
                             y: selectedAd.y,
                             width: selectedAd.width,
-                            height: parseInt(e.target.value, 10) || 30,
+                            height: Math.max(30, inchesToPx(parseFloat(e.target.value) || 0)),
                           })
                         }
                       />
@@ -1344,13 +1378,6 @@ export const CalendarStudio: React.FC = () => {
                       onClick={() => handleAddPresetAd('bottom_strip', 'outer')}
                     >
                       Bottom Border
-                    </button>
-                    <button
-                      type="button"
-                      className="pub-btn pub-btn-secondary text-xs py-1.5 justify-center hover:border-amber-400 hover:text-amber-900"
-                      onClick={() => handleAddPresetAd('left_column', 'outer')}
-                    >
-                      Left Column
                     </button>
                     <button
                       type="button"
@@ -1413,7 +1440,11 @@ export const CalendarStudio: React.FC = () => {
                                   {ad.label || `Sponsor Ad #${idx + 1}`}
                                 </span>
                                 <span className="text-[10px] text-stone-400 uppercase font-semibold">
-                                  {ad.zone === 'outer' ? `Border (${ad.placementType || 'side'})` : 'Inside Calendar'}
+                                  {ad.placementType === 'left_column'
+                                    ? 'Hidden (left column removed)'
+                                    : ad.zone === 'outer'
+                                      ? `Border (${ad.placementType || 'side'})`
+                                      : 'Inside Calendar'}
                                 </span>
                               </div>
                             </div>
@@ -1493,11 +1524,11 @@ export const CalendarStudio: React.FC = () => {
                   )}
                 </div>
 
-                {/* Outer White Columns & Border Settings */}
+                {/* Shared Outer Border Settings */}
                 <div className="space-y-3 pt-3 border-t border-stone-200">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-stone-800 block">
-                      White Columns & Ad Margins
+                      Border & Ad Margins
                     </label>
                     <span className="text-[10px] bg-red-50 text-red-700 px-1.5 py-0.5 rounded font-extrabold border border-red-200">
                       Poster Frame
@@ -1510,26 +1541,6 @@ export const CalendarStudio: React.FC = () => {
                       Active Ad Borders:
                     </span>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
-                        <input
-                          type="checkbox"
-                          checked={
-                            currentMonth?.showLeftBorder ??
-                            (currentMonth?.outerBorderWidth === undefined || currentMonth.outerBorderWidth > 0)
-                          }
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updateCurrentMonth((m) => ({
-                              ...m,
-                              showLeftBorder: checked,
-                              outerBorderWidth: checked ? (m.outerBorderWidth || 160) : m.outerBorderWidth,
-                            }));
-                          }}
-                          className="rounded accent-red-600 w-3.5 h-3.5 cursor-pointer"
-                        />
-                        <span>Left Column</span>
-                      </label>
-
                       <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
                         <input
                           type="checkbox"
@@ -1592,43 +1603,42 @@ export const CalendarStudio: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Sliding Bar: White Column Width */}
+                  {/* Sliding Bar: Right Column Width */}
                   <div className="space-y-1.5 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-stone-800">
-                        White Columns Width
+                        Right Column Width
                       </span>
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
-                          min="40"
-                          max="400"
-                          step="5"
+                          min="0.42"
+                          max="4.17"
+                          step="0.05"
                           className="w-16 px-1.5 py-0.5 text-xs text-right font-mono font-bold bg-white border border-stone-300 rounded"
-                          value={currentMonth?.outerBorderWidth ?? 160}
+                          value={pxToInches(currentMonth?.outerBorderWidth ?? 160)}
                           onChange={(e) => {
-                            const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                            const val = Math.max(1, inchesToPx(parseFloat(e.target.value) || 0));
                             updateCurrentMonth((m) => ({ ...m, outerBorderWidth: val }));
                           }}
                         />
-                        <span className="text-xs text-stone-500 font-bold">px</span>
+                        <span className="text-xs text-stone-500 font-bold">in</span>
                       </div>
                     </div>
 
                     <input
                       type="range"
-                      min="60"
-                      max="360"
-                      step="5"
+                      min="0.63"
+                      max="3.75"
+                      step="0.05"
                       className="w-full range-slider-red cursor-pointer"
                       style={{ accentColor: '#dc2626' }}
-                      value={currentMonth?.outerBorderWidth ?? 160}
+                      value={pxToInches(currentMonth?.outerBorderWidth ?? 160)}
                       onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
+                        const val = inchesToPx(parseFloat(e.target.value));
                         updateCurrentMonth((m) => ({
                           ...m,
                           outerBorderWidth: val,
-                          showLeftBorder: true,
                           showRightBorder: true,
                         }));
                       }}
@@ -1649,12 +1659,12 @@ export const CalendarStudio: React.FC = () => {
                             updateCurrentMonth((m) => ({
                               ...m,
                               outerBorderWidth: w,
-                              showLeftBorder: true,
+                              showLeftBorder: false,
                               showRightBorder: true,
                             }))
                           }
                         >
-                          {w}px
+                          {formatInches(w)}
                         </button>
                       ))}
                     </div>
@@ -1669,30 +1679,30 @@ export const CalendarStudio: React.FC = () => {
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
-                          min="20"
-                          max="250"
-                          step="5"
+                          min="0.21"
+                          max="2.60"
+                          step="0.05"
                           className="w-16 px-1.5 py-0.5 text-xs text-right font-mono font-bold bg-white border border-stone-300 rounded"
-                          value={currentMonth?.outerBorderHeight ?? 80}
+                          value={pxToInches(currentMonth?.outerBorderHeight ?? 80)}
                           onChange={(e) => {
-                            const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                            const val = Math.max(1, inchesToPx(parseFloat(e.target.value) || 0));
                             updateCurrentMonth((m) => ({ ...m, outerBorderHeight: val }));
                           }}
                         />
-                        <span className="text-xs text-stone-500 font-bold">px</span>
+                        <span className="text-xs text-stone-500 font-bold">in</span>
                       </div>
                     </div>
 
                     <input
                       type="range"
-                      min="40"
-                      max="220"
-                      step="5"
+                      min="0.42"
+                      max="2.29"
+                      step="0.05"
                       className="w-full range-slider-red cursor-pointer"
                       style={{ accentColor: '#dc2626' }}
-                      value={currentMonth?.outerBorderHeight ?? 80}
+                      value={pxToInches(currentMonth?.outerBorderHeight ?? 80)}
                       onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
+                        const val = inchesToPx(parseFloat(e.target.value));
                         updateCurrentMonth((m) => ({
                           ...m,
                           outerBorderHeight: val,
@@ -1722,7 +1732,7 @@ export const CalendarStudio: React.FC = () => {
                             }))
                           }
                         >
-                          {h}px
+                          {formatInches(h)}
                         </button>
                       ))}
                     </div>
@@ -1736,16 +1746,16 @@ export const CalendarStudio: React.FC = () => {
                       onClick={() => {
                         updateCurrentMonth((m) => ({
                           ...m,
-                          showLeftBorder: true,
+                          showLeftBorder: false,
                           showRightBorder: true,
                           showTopBorder: false,
                           showBottomBorder: false,
                           outerBorderWidth: 180,
                         }));
                       }}
-                      title="White advertisement columns on left and right sides"
+                      title="White advertisement column on the right side"
                     >
-                      Side Columns
+                      Right Column
                     </button>
                     <button
                       type="button"
@@ -1753,7 +1763,7 @@ export const CalendarStudio: React.FC = () => {
                       onClick={() => {
                         updateCurrentMonth((m) => ({
                           ...m,
-                          showLeftBorder: true,
+                          showLeftBorder: false,
                           showRightBorder: true,
                           showTopBorder: true,
                           showBottomBorder: true,
@@ -1761,9 +1771,9 @@ export const CalendarStudio: React.FC = () => {
                           outerBorderHeight: 80,
                         }));
                       }}
-                      title="Full poster frame with columns and top/bottom strips"
+                      title="Poster frame with a right column and top/bottom strips"
                     >
-                      All 4 Borders
+                      Full Frame
                     </button>
                     <button
                       type="button"
@@ -1800,36 +1810,9 @@ export const CalendarStudio: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Apply to all 12 months */}
-                  <button
-                    type="button"
-                    className="pub-btn pub-btn-primary w-full text-xs justify-center shadow-xs"
-                    onClick={() => {
-                      if (!activeCalendar || !currentMonth) return;
-                      const bw = currentMonth.outerBorderWidth ?? 160;
-                      const bh = currentMonth.outerBorderHeight ?? 80;
-                      const showL = currentMonth.showLeftBorder ?? true;
-                      const showR = currentMonth.showRightBorder ?? true;
-                      const showT = currentMonth.showTopBorder ?? true;
-                      const showB = currentMonth.showBottomBorder ?? true;
-
-                      const updatedMonths = activeCalendar.months.map((m) => ({
-                        ...m,
-                        outerBorderWidth: bw,
-                        outerBorderHeight: bh,
-                        showLeftBorder: showL,
-                        showRightBorder: showR,
-                        showTopBorder: showT,
-                        showBottomBorder: showB,
-                      }));
-                      const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
-                      setActiveCalendar(updatedCal);
-                      void saveCalendar(updatedCal);
-                      alert(`Applied column width (${bw}px) and border settings to all 12 months!`);
-                    }}
-                  >
-                    Apply Settings to All 12 Months
-                  </button>
+                  <p className="text-[11px] text-stone-500 text-center">
+                    Border settings are shared across all 12 months. Month artwork stays independent.
+                  </p>
                 </div>
               </div>
             )}

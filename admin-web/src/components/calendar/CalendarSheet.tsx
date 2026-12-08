@@ -37,23 +37,30 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
 }) => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
-  // Checkbox awareness with fallback to outerBorderWidth/outerBorderHeight
-  const hasLeft = month.showLeftBorder ?? (month.outerBorderWidth === undefined || month.outerBorderWidth > 0);
+  // Keep the existing border-toggle fallbacks for saved calendars.
   const hasRight = month.showRightBorder ?? (month.outerBorderWidth === undefined || month.outerBorderWidth > 0);
   const hasTop = month.showTopBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
   const hasBottom = month.showBottomBorder ?? (month.outerBorderHeight === undefined || month.outerBorderHeight > 0);
 
-  const bLeft = hasLeft ? (month.outerBorderLeft ?? month.outerBorderWidth ?? 160) : 0;
+  const bLeft = 0;
   const bRight = hasRight ? (month.outerBorderRight ?? month.outerBorderWidth ?? 160) : 0;
   const bTop = hasTop ? (month.outerBorderTop ?? month.outerBorderHeight ?? 80) : 0;
   const bBottom = hasBottom ? (month.outerBorderBottom ?? month.outerBorderHeight ?? 80) : 0;
 
-  const innerAds = month.ads.filter((a) => !a.zone || a.zone === 'inner');
-  const outerAds = month.ads.filter((a) => a.zone === 'outer');
+  const innerAds = month.ads.filter(
+    (a) => (!a.zone || a.zone === 'inner') && a.placementType !== 'left_column'
+  );
+  const outerAds = month.ads.filter((a) => a.zone === 'outer' && a.placementType !== 'left_column');
 
-  // Full canvas size including active outer borders
-  const totalW = A4_W + bLeft + bRight;
-  const totalH = A4_H + bTop + bBottom;
+  // Keep the frame large enough for both its margins and any resized outer ad.
+  const totalW = Math.max(
+    A4_W + bRight,
+    ...outerAds.map((ad) => Math.ceil(ad.x + ad.width))
+  );
+  const totalH = Math.max(
+    A4_H + bTop + bBottom,
+    ...outerAds.map((ad) => Math.ceil(ad.y + ad.height))
+  );
 
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -94,8 +101,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
       }}
     >
       {/* ============================================================
-          OUTER POSTER FRAME — Pure white border columns with ads
-          The calendar sits in the center between these outer white columns!
+          OUTER POSTER FRAME — White border strips and ad space
           ============================================================ */}
       <div
         id={id}
@@ -118,7 +124,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
             />
             {interactive && (
               <span className="absolute text-[10px] uppercase font-bold tracking-wider text-stone-400 select-none opacity-0">
-                Top Ad Strip ({bTop}px)
+                Top Ad Strip ({(bTop / 96).toFixed(2)} in)
               </span>
             )}
           </div>
@@ -132,21 +138,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
           >
             {interactive && (
               <span className="text-[10px] uppercase font-bold tracking-wider text-stone-400 select-none">
-                Bottom Ad Strip ({bBottom}px)
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* LEFT white column for ads */}
-        {bLeft > 0 && (
-          <div
-            className="absolute left-0 bg-white border-r border-stone-200 flex flex-col items-center justify-center pointer-events-none"
-            style={{ left: 0, top: bTop, width: bLeft, height: A4_H }}
-          >
-            {interactive && (
-              <span className="text-[10px] uppercase font-bold tracking-wider text-stone-400 -rotate-90 select-none whitespace-nowrap">
-                Left White Column ({bLeft}px)
+                Bottom Ad Strip ({(bBottom / 96).toFixed(2)} in)
               </span>
             )}
           </div>
@@ -156,11 +148,11 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
         {bRight > 0 && (
           <div
             className="absolute bg-white border-l border-stone-200 flex flex-col items-center justify-center pointer-events-none"
-            style={{ left: bLeft + A4_W, top: bTop, width: bRight, height: A4_H }}
+            style={{ left: bLeft + A4_W, top: bTop, width: bRight, height: totalH - bTop - bBottom }}
           >
             {interactive && (
               <span className="text-[10px] uppercase font-bold tracking-wider text-stone-400 rotate-90 select-none whitespace-nowrap">
-                Right White Column ({bRight}px)
+                Right White Column ({(bRight / 96).toFixed(2)} in)
               </span>
             )}
           </div>
@@ -247,6 +239,7 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
                   onChange={(coords) => onUpdateAd?.(ad.id, coords)}
                   onDelete={() => onDeleteAd?.(ad.id)}
                   zIndex={ad.zIndex ?? 20}
+                  displaySizeUnit="in"
                 >
                   <AdContent ad={ad} fit={fit} interactive={interactive} />
                 </DraggableResizableBox>
@@ -278,6 +271,8 @@ export const CalendarSheet: React.FC<CalendarSheetProps> = ({
                 onChange={(coords) => onUpdateAd?.(ad.id, coords)}
                 onDelete={() => onDeleteAd?.(ad.id)}
                 zIndex={ad.zIndex ?? 30}
+                allowOverflow
+                displaySizeUnit="in"
               >
                 <AdContent ad={ad} fit={fit} interactive={interactive} />
               </DraggableResizableBox>

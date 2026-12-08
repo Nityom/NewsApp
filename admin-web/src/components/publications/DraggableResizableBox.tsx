@@ -20,6 +20,8 @@ interface DraggableResizableBoxProps {
   minWidth?: number;
   minHeight?: number;
   overflowVisible?: boolean;
+  allowOverflow?: boolean;
+  displaySizeUnit?: 'px' | 'in';
 }
 
 export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
@@ -39,6 +41,8 @@ export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
   minWidth = 40,
   minHeight = 30,
   overflowVisible = false,
+  allowOverflow = false,
+  displaySizeUnit = 'px',
 }) => {
   if (!interactive) {
     // Non-interactive (clean print / export mode)
@@ -115,7 +119,7 @@ export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
       size={{ width, height }}
       position={{ x, y }}
       scale={scale}
-      bounds="parent"
+      bounds={allowOverflow ? undefined : 'parent'}
       minWidth={minWidth}
       minHeight={minHeight}
       onDragStart={(e) => {
@@ -174,7 +178,9 @@ export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
         >
           <span className="font-semibold text-sky-400">{label || 'Element'}</span>
           <span className="text-neutral-400 font-mono text-[10px]">
-            {Math.round(width)} × {Math.round(height)} px
+            {displaySizeUnit === 'in'
+              ? `${(width / 96).toFixed(2)} × ${(height / 96).toFixed(2)} in`
+              : `${Math.round(width)} × ${Math.round(height)} px`}
           </span>
           {onDelete && (
             <button

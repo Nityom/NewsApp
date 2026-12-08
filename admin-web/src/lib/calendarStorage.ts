@@ -50,7 +50,7 @@ export const defaultCalendarProject: CalendarProject = {
       backgroundImageUrl: bg,
       outerBorderWidth: 160,
       outerBorderHeight: 80,
-      showLeftBorder: true,
+      showLeftBorder: false,
       showRightBorder: true,
       showTopBorder: true,
       showBottomBorder: true,

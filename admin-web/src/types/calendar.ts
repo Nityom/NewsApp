@@ -22,6 +22,8 @@ export interface CalendarAdElement {
   scrollInterval?: number;
   /** Auto-scroll transition mode: 'carousel' (slide/fade) or 'marquee' (continuous glide) */
   scrollMode?: 'carousel' | 'marquee';
+  /** Shared identity for an ad copied across the calendar's months */
+  sharedId?: string;
   label?: string;
   fit?: 'fill' | 'cover' | 'contain';
   placementType?: CalendarAdPlacement;
@@ -37,8 +39,8 @@ export interface CalendarMonth {
   monthName: string;
   backgroundImageUrl: string;
   ads: CalendarAdElement[];
-  /** Width in px of the outer border columns (left, right) around the central calendar */
-  outerBorderWidth?: number;  // default 160 (left/right)
+  /** Width in px of the outer right border column around the central calendar */
+  outerBorderWidth?: number;  // default 160
   /** Height in px of the outer border strips (top, bottom) around the central calendar */
   outerBorderHeight?: number; // default 80 (top/bottom)
   /** Checkbox toggles to enable/disable each border margin */

@@ -13,6 +13,7 @@ import {
   Layers,
   Plus,
   RefreshCw,
+  Save,
   Sliders,
   Trash2,
   Undo2,
@@ -80,6 +81,7 @@ export const CalendarStudio: React.FC = () => {
     'idle' | 'syncing' | 'synced' | 'error'
   >('idle');
   const [calendarCloudSyncError, setCalendarCloudSyncError] = useState<string | null>(null);
+  const [isSavingCalendar, setIsSavingCalendar] = useState(false);
 
   // Export State
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -183,8 +185,8 @@ export const CalendarStudio: React.FC = () => {
     };
   }, [activeCalendar]);
 
-  const publicCalendarUrl = (calendar: CalendarProject, monthIndex: number) =>
-    `${window.location.origin}/calendar/${encodeURIComponent(calendar.id)}?month=${monthIndex}`;
+  const publicCalendarUrl = (calendar: CalendarProject) =>
+    `${window.location.origin}/calendar/${encodeURIComponent(calendar.id)}?month=current`;
 
   const applySyncedCalendar = (calendar: CalendarProject, syncedCalendar: CalendarProject) => {
     setCalendars((previous) => previous.map((item) =>
@@ -198,7 +200,38 @@ export const CalendarStudio: React.FC = () => {
     }
   };
 
-  const handleOpenPublicCalendar = async (calendar: CalendarProject, monthIndex: number) => {
+  const handleSaveCalendar = async () => {
+    if (!activeCalendar) return;
+    const snapshot = {
+      ...activeCalendar,
+      updatedAt: Math.max(Date.now(), activeCalendar.updatedAt + 1),
+    };
+    setIsSavingCalendar(true);
+    setCalendarCloudSyncStatus('syncing');
+    setCalendarCloudSyncError(null);
+
+    try {
+      await saveCalendar(snapshot);
+      const syncedCalendar = await syncCalendarWithCloud(snapshot);
+      applySyncedCalendar(snapshot, syncedCalendar);
+      if (
+        activeCalendarRef.current?.id === snapshot.id &&
+        activeCalendarRef.current.updatedAt <= syncedCalendar.updatedAt
+      ) {
+        setCalendarCloudSyncStatus('synced');
+      }
+    } catch (error) {
+      console.error('Failed to save calendar:', error);
+      setCalendarCloudSyncStatus('error');
+      setCalendarCloudSyncError(
+        error instanceof Error ? error.message : 'Calendar save or cloud sync failed.'
+      );
+    } finally {
+      setIsSavingCalendar(false);
+    }
+  };
+
+  const handleOpenPublicCalendar = async (calendar: CalendarProject) => {
     const popup = window.open('about:blank', '_blank');
     if (!popup) {
       alert('Allow pop-ups to open the public calendar.');
@@ -214,7 +247,7 @@ export const CalendarStudio: React.FC = () => {
         setCalendarCloudSyncStatus('synced');
       }
       popup.opener = null;
-      popup.location.replace(publicCalendarUrl(calendar, monthIndex));
+      popup.location.replace(publicCalendarUrl(calendar));
     } catch (error) {
       console.error('Failed to sync calendar before opening public link:', error);
       popup.close();
@@ -228,8 +261,8 @@ export const CalendarStudio: React.FC = () => {
     }
   };
 
-  const handleCopyPublicCalendarLink = async (calendar: CalendarProject, monthIndex: number) => {
-    const url = publicCalendarUrl(calendar, monthIndex);
+  const handleCopyPublicCalendarLink = async (calendar: CalendarProject) => {
+    const url = publicCalendarUrl(calendar);
     try {
       setCalendarCloudSyncStatus('syncing');
       setCalendarCloudSyncError(null);
@@ -368,13 +401,13 @@ export const CalendarStudio: React.FC = () => {
     if (!activeCalendar || !currentMonth) return;
     const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
     if (!targetAd) return;
-    const shouldShare = targetAd.zone === 'outer' && Boolean(targetAd.sharedId);
+    const shouldShare = Boolean(targetAd.sharedId);
 
     const updatedMonths = activeCalendar.months.map((month, index) => ({
       ...month,
       ads: month.ads.map((ad) => {
         const matches = shouldShare
-          ? ad.zone === 'outer' && ad.sharedId === targetAd.sharedId
+          ? ad.zone === targetAd.zone && ad.sharedId === targetAd.sharedId
           : index === activeMonthIndex && ad.id === adId;
         return matches ? updater(ad) : ad;
       }),
@@ -569,12 +602,12 @@ export const CalendarStudio: React.FC = () => {
     if (!activeCalendar || !currentMonth) return;
     const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
     if (!targetAd) return;
-    const shouldShare = targetAd.zone === 'outer' && Boolean(targetAd.sharedId);
+    const shouldShare = Boolean(targetAd.sharedId);
     const updatedMonths = activeCalendar.months.map((month, index) => ({
       ...month,
       ads: month.ads.filter((ad) =>
         shouldShare
-          ? !(ad.zone === 'outer' && ad.sharedId === targetAd.sharedId)
+          ? !(ad.zone === targetAd.zone && ad.sharedId === targetAd.sharedId)
           : index !== activeMonthIndex || ad.id !== adId
       ),
     }));
@@ -584,6 +617,46 @@ export const CalendarStudio: React.FC = () => {
     if (selectedAdId === adId) {
       setSelectedAdId(null);
     }
+  };
+
+  const handleToggleDateAdSync = (adId: string) => {
+    if (!activeCalendar || !currentMonth) return;
+    const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
+    if (!targetAd || targetAd.zone === 'outer' || targetAd.placementType !== 'empty_cell') return;
+
+    if (targetAd.sharedId) {
+      const independentId = `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const updatedMonths = activeCalendar.months.map((month, index) => index === activeMonthIndex
+        ? {
+            ...month,
+            ads: month.ads.map((ad) => ad.id === adId
+              ? { ...ad, id: independentId, sharedId: undefined }
+              : ad
+            ),
+          }
+        : month
+      );
+      setSelectedAdId(independentId);
+      const updatedCalendar = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+      setActiveCalendar(updatedCalendar);
+      void saveCalendar(updatedCalendar);
+      return;
+    }
+
+    const sharedId = `shared_date_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const updatedMonths = activeCalendar.months.map((month, monthIndex) => {
+      const linkedAd = { ...targetAd, id: `${sharedId}_${monthIndex}`, sharedId };
+      return {
+        ...month,
+        ads: monthIndex === activeMonthIndex
+          ? month.ads.map((ad) => ad.id === adId ? linkedAd : ad)
+          : [...month.ads, linkedAd],
+      };
+    });
+    setSelectedAdId(`${sharedId}_${activeMonthIndex}`);
+    const updatedCalendar = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
+    setActiveCalendar(updatedCalendar);
+    void saveCalendar(updatedCalendar);
   };
 
   // Upload or Add Multiple Ad Images for Auto-Scrolling Slideshow
@@ -964,11 +1037,24 @@ export const CalendarStudio: React.FC = () => {
 
         {/* Right: Actions (Public Link, Import dropdown, Export dropdown, New, Delete) */}
         <div className="order-2 sm:order-none flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 relative w-full min-w-0 sm:w-auto">
+          {activeCalendar && (
+            <button
+              type="button"
+              onClick={() => void handleSaveCalendar()}
+              disabled={isSavingCalendar}
+              className="pub-btn pub-btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 font-bold"
+              title="Save this calendar and sync it to public links"
+              aria-label="Save calendar"
+            >
+              <Save size={13} />
+              <span>{isSavingCalendar ? 'Saving…' : 'Save'}</span>
+            </button>
+          )}
           {/* Public Link Button */}
           {activeCalendar && (
             <button
               type="button"
-              onClick={() => void handleOpenPublicCalendar(activeCalendar, activeMonthIndex)}
+              onClick={() => void handleOpenPublicCalendar(activeCalendar)}
               className="pub-btn pub-btn-secondary text-xs text-blue-700 border-blue-200 hover:bg-blue-50 py-1.5 px-3 flex items-center gap-1.5 font-bold"
               title="Open Public Calendar link for readers & sponsors"
               aria-label="Sync and open public calendar"
@@ -1317,6 +1403,29 @@ export const CalendarStudio: React.FC = () => {
                     placeholder="e.g. Mangala Furniture Ad"
                   />
                 </div>
+
+                {selectedAd.zone !== 'outer' && selectedAd.placementType === 'empty_cell' && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      className="pub-btn pub-btn-secondary w-full justify-center text-xs"
+                      onClick={() => handleToggleDateAdSync(selectedAd.id)}
+                      title={selectedAd.sharedId
+                        ? 'Keep this month’s date-cell ad independent'
+                        : 'Copy this date-cell ad to all months and sync its edits'}
+                    >
+                      <RefreshCw size={13} />
+                      {selectedAd.sharedId
+                        ? 'Make This Month Independent'
+                        : 'Sync Date Ad Across 12 Months'}
+                    </button>
+                    <p className="text-[10px] text-stone-500">
+                      {selectedAd.sharedId
+                        ? 'Its artwork, size, and position are linked across months.'
+                        : 'This ad stays unique to this month unless you sync it.'}
+                    </p>
+                  </div>
+                )}
 
                 {selectedAd.zone === 'outer' &&
                   (selectedAd.placementType === 'top_banner' ||
@@ -1693,7 +1802,7 @@ export const CalendarStudio: React.FC = () => {
                     <Layers size={13} /> Sync Outer Border Ads to All 12 Months
                   </button>
                   <p className="text-[10px] text-stone-500">
-                    Date-section ads stay unique to each month. Select the month with the border layout you want; syncing replaces only other months' outer ads and border sizes.
+                    Date-cell ads stay unique unless you sync one from its inspector. Border sync replaces only other months' outer ads and border sizes.
                   </p>
                 </div>
 
@@ -2316,7 +2425,6 @@ export const CalendarStudio: React.FC = () => {
         onClose={() => setIsListModalOpen(false)}
         calendars={calendars}
         activeCalendarId={activeCalendar?.id || null}
-        activeMonthIndex={activeMonthIndex}
         onSelectCalendar={(cal) => {
           setActiveCalendar(cal);
           setActiveMonthIndex(0);

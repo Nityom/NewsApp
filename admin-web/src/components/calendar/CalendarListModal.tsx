@@ -15,10 +15,9 @@ interface CalendarListModalProps {
   onClose: () => void;
   calendars: CalendarProject[];
   activeCalendarId: string | null;
-  activeMonthIndex: number;
   onSelectCalendar: (calendar: CalendarProject) => void;
-  onCopyPublicLink: (calendar: CalendarProject, monthIndex: number) => void;
-  onOpenPublicLink: (calendar: CalendarProject, monthIndex: number) => void;
+  onCopyPublicLink: (calendar: CalendarProject) => void;
+  onOpenPublicLink: (calendar: CalendarProject) => void;
   onCreateNew: () => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -29,7 +28,6 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
   onClose,
   calendars,
   activeCalendarId,
-  activeMonthIndex,
   onSelectCalendar,
   onCopyPublicLink,
   onOpenPublicLink,
@@ -39,9 +37,9 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const handleCopyPublicLink = (calendar: CalendarProject, monthIndex: number, e: React.MouseEvent) => {
+  const handleCopyPublicLink = (calendar: CalendarProject, e: React.MouseEvent) => {
     e.stopPropagation();
-    onCopyPublicLink(calendar, monthIndex);
+    onCopyPublicLink(calendar);
   };
 
   return (
@@ -96,7 +94,6 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
           ) : (
             calendars.map((cal) => {
               const isActive = cal.id === activeCalendarId;
-              const publicMonthIndex = isActive ? activeMonthIndex : 0;
               const monthsWithBg = cal.months.filter((m) => Boolean(m.backgroundImageUrl)).length;
               const totalAds = cal.months.reduce((acc, m) => acc + m.ads.length, 0);
 
@@ -152,7 +149,7 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
                       type="button"
                       className="pub-thumb-btn"
                       title="Copy Public Link"
-                      onClick={(e) => handleCopyPublicLink(cal, publicMonthIndex, e)}
+                      onClick={(e) => handleCopyPublicLink(cal, e)}
                     >
                       <Share2 size={15} />
                     </button>
@@ -160,7 +157,7 @@ export const CalendarListModal: React.FC<CalendarListModalProps> = ({
                       type="button"
                       className="pub-thumb-btn"
                       title="Open Public Viewer"
-                      onClick={() => onOpenPublicLink(cal, publicMonthIndex)}
+                      onClick={() => onOpenPublicLink(cal)}
                     >
                       <ExternalLink size={15} />
                     </button>

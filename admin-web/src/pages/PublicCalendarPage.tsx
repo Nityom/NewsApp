@@ -61,7 +61,7 @@ export const PublicCalendarPage: React.FC = () => {
 
   const [calendars, setCalendars] = useState<CalendarProject[]>([]);
   const [activeCalendar, setActiveCalendar] = useState<CalendarProject | null>(null);
-  const [activeMonthIndex, setActiveMonthIndex] = useState<number>(0);
+  const [activeMonthIndex, setActiveMonthIndex] = useState<number>(() => new Date().getMonth());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [calendarViewportWidth, setCalendarViewportWidth] = useState(0);
@@ -193,12 +193,13 @@ export const PublicCalendarPage: React.FC = () => {
   // Sync Month from URL query or default
   useEffect(() => {
     const qMonth = searchParams.get('month');
-    if (qMonth !== null) {
-      const idx = parseInt(qMonth, 10);
-      if (!isNaN(idx) && idx >= 0 && idx < 12) {
-        setActiveMonthIndex(idx);
-      }
+    if (qMonth === null || qMonth === 'current') {
+      setActiveMonthIndex(new Date().getMonth());
+      return;
     }
+
+    const idx = parseInt(qMonth, 10);
+    setActiveMonthIndex(!isNaN(idx) && idx >= 0 && idx < 12 ? idx : new Date().getMonth());
   }, [searchParams]);
 
   // Load Device-Local Reminders

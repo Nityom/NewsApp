@@ -123,13 +123,24 @@ function RichTitle({ value }: { value: string }) {
   return parseRichText(value).flatMap((block) => block.runs).map((run, index) => <RichRun key={index} run={run} />);
 }
 
+const PREVIEW_TWO_NEWS_MAX_WORDS = 300;
+const WORD_PATTERN = /[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\u200C\u200D]*(?:['’][\p{L}\p{M}\p{N}\u200C\u200D]+)*/gu;
+
+function truncateCompactWords(value: string, maxWords: number) {
+  const plain = stripHtml(value);
+  const matches = Array.from(plain.matchAll(WORD_PATTERN));
+  if (matches.length <= maxWords) return plain;
+  const lastWord = matches[maxWords - 1];
+  return `${plain.slice(0, (lastWord.index ?? 0) + lastWord[0].length).trimEnd()}…`;
+}
+
 function CompactStory({ title, image, content }: { title: string; image: string; content: string }) {
   const isTitleCenter = isCenterAligned(title);
   return (
     <section>
       <h2 style={isTitleCenter ? { textAlign: 'center' } : undefined}><RichTitle value={title} /></h2>
       <img src={image} alt="" />
-      <p>{stripHtml(content).slice(0, 900)}</p>
+      <p>{truncateCompactWords(content, PREVIEW_TWO_NEWS_MAX_WORDS)}</p>
     </section>
   );
 }

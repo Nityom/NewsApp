@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { actions, RichEditor, RichToolbar } from 'react-native-pell-rich-editor';
 
+import { countArticleWords, limitArticleWords } from '@/lib/articleWordLimit';
 import { useAppTheme } from '@/theme';
 
 const TOOLBAR_ACTIONS = [
@@ -132,18 +133,7 @@ export function htmlToArticleText(html: string) {
     .trim();
 }
 
-const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
-
-export function countArticleWords(value: string) {
-  return value.match(WORD_PATTERN)?.length ?? 0;
-}
-
-export function limitArticleWords(value: string, maxWords: number) {
-  const matches = Array.from(value.matchAll(WORD_PATTERN));
-  if (matches.length <= maxWords) return value;
-  const lastWord = matches[maxWords - 1];
-  return value.slice(0, (lastWord.index ?? 0) + lastWord[0].length).trimEnd();
-}
+export { countArticleWords, limitArticleWords };
 
 type HsvColor = { hue: number; saturation: number; value: number };
 

@@ -49,6 +49,7 @@ import { syncCalendarWithCloud } from '../../lib/calendarCloud';
 import { CalendarSheet } from './CalendarSheet';
 import { CalendarListModal } from './CalendarListModal';
 import { getCalendarSheetDimensions } from './calendarLayout';
+import { removeCalendarAd, updateCalendarAdContent, updateMonthAdPlacement } from './calendarAdPlacement';
 
 const CSS_PIXELS_PER_INCH = 96;
 
@@ -399,19 +400,8 @@ export const CalendarStudio: React.FC = () => {
 
   const updateAdAcrossMonths = (adId: string, updater: (ad: CalendarAdElement) => CalendarAdElement) => {
     if (!activeCalendar || !currentMonth) return;
-    const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
-    if (!targetAd) return;
-    const shouldShare = Boolean(targetAd.sharedId);
-
-    const updatedMonths = activeCalendar.months.map((month, index) => ({
-      ...month,
-      ads: month.ads.map((ad) => {
-        const matches = shouldShare
-          ? ad.zone === targetAd.zone && ad.sharedId === targetAd.sharedId
-          : index === activeMonthIndex && ad.id === adId;
-        return matches ? updater(ad) : ad;
-      }),
-    }));
+    const updatedMonths = updateCalendarAdContent(activeCalendar.months, activeMonthIndex, adId, updater);
+    if (updatedMonths === activeCalendar.months) return;
     const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
     setActiveCalendar(updatedCal);
     void saveCalendar(updatedCal);
@@ -590,6 +580,10 @@ export const CalendarStudio: React.FC = () => {
     adId: string,
     coords: { x: number; y: number; width: number; height: number }
   ) => {
+    if (currentMonth?.ads.some((ad) => ad.id === adId && ad.zone !== 'outer')) {
+      updateCurrentMonth((month) => updateMonthAdPlacement(month, adId, coords));
+      return;
+    }
     updateAdAcrossMonths(adId, (ad) => ({
       ...ad,
       ...coords,
@@ -600,17 +594,8 @@ export const CalendarStudio: React.FC = () => {
   // Delete Ad
   const handleDeleteAd = (adId: string) => {
     if (!activeCalendar || !currentMonth) return;
-    const targetAd = currentMonth.ads.find((ad) => ad.id === adId);
-    if (!targetAd) return;
-    const shouldShare = Boolean(targetAd.sharedId);
-    const updatedMonths = activeCalendar.months.map((month, index) => ({
-      ...month,
-      ads: month.ads.filter((ad) =>
-        shouldShare
-          ? !(ad.zone === targetAd.zone && ad.sharedId === targetAd.sharedId)
-          : index !== activeMonthIndex || ad.id !== adId
-      ),
-    }));
+    const updatedMonths = removeCalendarAd(activeCalendar.months, activeMonthIndex, adId);
+    if (updatedMonths === activeCalendar.months) return;
     const updatedCal = { ...activeCalendar, months: updatedMonths, updatedAt: Date.now() };
     setActiveCalendar(updatedCal);
     void saveCalendar(updatedCal);
@@ -1421,7 +1406,7 @@ export const CalendarStudio: React.FC = () => {
                     </button>
                     <p className="text-[10px] text-stone-500">
                       {selectedAd.sharedId
-                        ? 'Its artwork, size, and position are linked across months.'
+                        ? 'Its artwork is linked across months. Each month keeps its own position and size.'
                         : 'This ad stays unique to this month unless you sync it.'}
                     </p>
                   </div>
@@ -1731,7 +1716,7 @@ export const CalendarStudio: React.FC = () => {
                     className="pub-btn pub-btn-danger text-xs flex items-center gap-1.5"
                     onClick={() => handleDeleteAd(selectedAd.id)}
                   >
-                    <Trash2 size={13} /> Delete Ad
+                    <Trash2 size={13} /> {selectedAd.zone === 'outer' ? 'Delete Ad' : 'Delete From This Month'}
                   </button>
                   <button
                     type="button"

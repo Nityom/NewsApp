@@ -107,8 +107,7 @@ export async function saveCalendar(cal: CalendarProject): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_CALENDARS, 'readwrite');
     const store = tx.objectStore(STORE_CALENDARS);
-    const updated = { ...cal, updatedAt: Date.now() };
-    const request = store.put(updated);
+    const request = store.put(cal);
 
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);

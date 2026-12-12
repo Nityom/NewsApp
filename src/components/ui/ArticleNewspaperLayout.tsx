@@ -6,6 +6,7 @@ import { Pressable, Image as RNImage, StyleSheet, Text, View } from 'react-nativ
 import { formatRegistrationDate, getCurrentPeriodLabel, usePublicationInfo } from '@/context/PublicationInfoContext';
 import { ADMIN_PHONE } from '@/lib/adminProfile';
 import { advertisementFrameRatio, advertisementOrientation, advertisementWidths } from '@/lib/advertisementLayout';
+import { countArticleWords, truncatePlainWords } from '@/lib/articleWordLimit';
 import { useAppTheme } from '@/theme';
 import type { Article } from '@/types/models';
 import { Icon } from './Icon';
@@ -26,12 +27,6 @@ const MAX_PHOTO_ASPECT = 1.9;
 function truncate(text: string, max: number) {
   if (text.length <= max) return text;
   return `${text.slice(0, max).trimEnd()}…`;
-}
-
-function truncateWords(text: string, maxWords: number) {
-  const words = text.trim().split(/\s+/);
-  if (words.length <= maxWords) return text;
-  return `${words.slice(0, maxWords).join(' ')}…`;
 }
 
 export function isCenterAligned(text?: string) {
@@ -602,10 +597,10 @@ function CompactStory({
 }) {
   const theme = useAppTheme();
   const plainContent = plainArticleText(content);
-  const withinWordLimit = maxBodyWords === undefined || plainContent.split(/\s+/).filter(Boolean).length <= maxBodyWords;
+  const withinWordLimit = maxBodyWords === undefined || countArticleWords(plainContent) <= maxBodyWords;
   const body = withinWordLimit
     ? content
-    : truncateWords(plainContent, maxBodyWords);
+    : truncatePlainWords(plainContent, maxBodyWords);
   const displayedBody = maxBodyWords === undefined && plainContent.length > (maxBodyChars ?? MAX_SECTION_BODY_CHARS)
     ? truncate(plainContent, maxBodyChars ?? MAX_SECTION_BODY_CHARS)
     : body;

@@ -44,7 +44,7 @@ interface RichTextEditorProps {
   canRedo?: boolean;
 }
 
-const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+const WORD_PATTERN = /[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\u200C\u200D]*(?:['’][\p{L}\p{M}\p{N}\u200C\u200D]+)*/gu;
 
 export function RichTextEditor({
   value,

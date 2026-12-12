@@ -17,8 +17,10 @@ type UploadTarget = 'banner' | 'page2Banner' | 'gallery' | 'advertisements' | 'p
 const SINGLE_ARTICLE_WORD_LIMIT = 320;
 const TWO_NEWS_WORD_LIMIT = 150;
 
+const WORD_PATTERN = /[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\u200C\u200D]*(?:['’][\p{L}\p{M}\p{N}\u200C\u200D]+)*/gu;
+
 function wordCount(value: string) {
-  return stripHtml(value).split(/\s+/).filter(Boolean).length;
+  return stripHtml(value).match(WORD_PATTERN)?.length ?? 0;
 }
 
 export function CreateArticlePage({ editing = false }: { editing?: boolean }) {

@@ -76,7 +76,7 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
   const [overflows, setOverflows] = useState(false);
   const [bodyTop, setBodyTop] = useState(240);
   const spacerTop = image ? Math.max(0, image.y - bodyTop - 10) : 0;
-  const spacerWidth = image ? (image.width >= columnWidth * 0.65 ? columnWidth : Math.min(columnWidth - 12, image.width + 16)) : 0;
+  const spacerWidth = image ? (image.width >= columnWidth * 0.65 ? '100%' : Math.min(columnWidth - 12, image.width + 16)) : 0;
 
   useLayoutEffect(() => {
     const element = containerRef.current;
@@ -95,13 +95,13 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(element);
-    const heading = element.parentElement?.previousElementSibling;
+    const heading = element.parentElement?.parentElement?.previousElementSibling;
     if (heading) observer.observe(heading);
     void document.fonts.ready.then(fit);
     return () => observer.disconnect();
   }, [content]);
 
-  return <div className="flex-1 min-h-0 relative">
+  return <div className="h-full min-h-0 relative">
     <div ref={containerRef} className="pub-matter-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
       {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '6px', opacity: 0 }} />}
       {renderContent(content)}
@@ -428,18 +428,18 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           {/* ================= COVER PAGE ================= */}
           {isNewspaper ? (
             <div className="flex-1 min-h-0 flex flex-col bg-white text-black px-2">
-              <div className={`flex-1 min-h-0 grid gap-5 pt-5 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <div className={`flex-1 min-h-0 grid gap-x-5 pt-5 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`} style={{ gridTemplateRows: 'auto minmax(0, 1fr)' }}>
                 {([
                   { title: page.title, color: page.titleColor || '#a21c70', subtitle: page.subtitle, subtitleColor: page.subtitleColor, subtitleAlign: page.subtitleAlign, subtitleFree: isSubtitleFree, content: page.content },
                   { title: page.section2Title, color: page.section2TitleColor || '#203889', subtitle: page.section2Subtitle, subtitleColor: page.section2SubtitleColor, subtitleAlign: page.section2SubtitleAlign, subtitleFree: isSec2SubtitleFree, content: page.section2Content },
                 ] as const).slice(0, page.isSplitPage ? 2 : 1).map((story, index) => (
-                  <div key={index} className="min-w-0 flex flex-col overflow-hidden">
-                    <div className="min-h-[94px] flex flex-col items-center justify-start gap-2 pb-3 shrink-0">
+                  <React.Fragment key={index}>
+                    <div className="min-w-0 min-h-[94px] flex flex-col items-center justify-start gap-2 pb-3" style={{ gridColumn: index + 1, gridRow: 1 }}>
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
                       {renderSubtitle(story.subtitle, story.subtitleColor, story.subtitleAlign, 'sm', story.subtitleFree)}
                     </div>
-                    <NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(250, page.section2ImageY ?? 250), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} />
-                  </div>
+                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(250, page.section2ImageY ?? 250), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
+                  </React.Fragment>
                 ))}
               </div>
               <div className="border-t-2 border-stone-800 pt-2 pb-2 shrink-0">

@@ -7,7 +7,6 @@ import {
   ArrowUp,
   BookOpen,
   CalendarDays,
-  Check,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -1035,12 +1034,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           featureImageUrl: base64,
           featureImagePosition: 'free',
           featureImageX: prev.featureImageX ?? (prev.layoutPreset === 'monthly-news' ? 35 : prev.type === 'cover' ? 60 : 380),
-          featureImageY: prev.featureImageY ?? (prev.layoutPreset === 'monthly-news' ? 250 : 110),
+          featureImageY: prev.featureImageY ?? (prev.layoutPreset === 'monthly-news' ? 235 : 110),
           featureImageWidth: prev.featureImageWidth ?? (prev.layoutPreset === 'monthly-news' ? 250 : prev.type === 'cover' ? 475 : 180),
           featureImageHeight: prev.featureImageHeight ?? (prev.layoutPreset === 'monthly-news' ? 130 : prev.type === 'cover' ? 440 : 220),
         }));
       } else if (target === 'section2') {
-        updateUploadedPage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 250, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
+        updateUploadedPage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 235, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
       } else if (target === 'ad') {
         updateUploadedPage((prev) => ({
           ...prev,
@@ -1690,7 +1689,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
           <input
             type="text"
-            className="pub-input font-bold text-sm w-[240px] sm:w-[280px]"
+            className="pub-input font-bold text-sm w-[240px] sm:w-[280px] shrink-0"
             value={activePublication.title}
             onChange={(e) =>
               setActivePublication({ ...activePublication, title: e.target.value })
@@ -1755,7 +1754,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
           <button
             type="button"
-            className={`pub-btn flex items-center gap-1.5 text-xs font-semibold ${
+            className={`pub-btn flex items-center justify-center gap-2 whitespace-nowrap text-xs font-semibold ${
               isInspectorMinimized
                 ? 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
                 : 'pub-btn-outline'
@@ -1765,41 +1764,41 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           >
             {isInspectorMinimized ? (
               <>
-                <PanelRightOpen size={14} className="text-amber-700" />
-                <span>Show Sidebar</span>
+                <PanelRightOpen size={18} className="text-amber-700 shrink-0" />
+                <span>Show panel</span>
               </>
             ) : (
               <>
-                <PanelRightClose size={14} />
-                <span>Minimize Sidebar</span>
+                <PanelRightClose size={18} className="shrink-0" />
+                <span>Hide panel</span>
               </>
             )}
           </button>
 
           <button
             type="button"
-            className="pub-btn pub-btn-secondary"
+            className="pub-btn pub-btn-secondary flex items-center justify-center gap-2 whitespace-nowrap"
             onClick={handleExportPNG}
             title="Export Current Page as Image for WhatsApp"
           >
-            <FileImage size={16} /> Export Page (PNG)
+            <FileImage size={18} className="shrink-0" /> <span>Export PNG</span>
           </button>
 
           <button
             type="button"
-            className="pub-btn pub-btn-primary flex items-center gap-1.5"
+            className="pub-btn pub-btn-primary flex items-center justify-center gap-2 whitespace-nowrap"
             onClick={() => setIsPreviewModalOpen(true)}
             title="Preview all pages before downloading complete booklet PDF"
           >
-            <Eye size={16} /> Preview & Download PDF ({activePublication.pages.length} Pages)
+            <Eye size={18} className="shrink-0" /> <span>Preview PDF ({activePublication.pages.length})</span>
           </button>
 
           <button
             type="button"
-            className="pub-btn pub-btn-secondary bg-emerald-700 hover:bg-emerald-800 text-white"
+            className="pub-btn pub-btn-secondary bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center gap-2 whitespace-nowrap"
             onClick={handleSaveClick}
           >
-            <Check size={16} /> Save Changes
+            <Save size={18} className="shrink-0" /> <span>Save</span>
           </button>
         </div>
       </header>
@@ -2369,12 +2368,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                     ...prev,
                     featureImagePosition: 'free',
                     featureImageX: coords.x,
-                    featureImageY: isMonthly ? Math.max(250, coords.y) : coords.y,
+                    featureImageY: isMonthly ? Math.max(235, coords.y) : coords.y,
                     featureImageWidth: coords.width,
                     featureImageHeight: coords.height,
                   }));
                 } else if (type === 'section2_image') {
-                  updateActivePage((prev) => ({ ...prev, section2ImageX: coords.x, section2ImageY: isMonthly ? Math.max(250, coords.y) : coords.y, section2ImageWidth: coords.width, section2ImageHeight: coords.height }));
+                  updateActivePage((prev) => ({ ...prev, section2ImageX: coords.x, section2ImageY: isMonthly ? Math.max(235, coords.y) : coords.y, section2ImageWidth: coords.width, section2ImageHeight: coords.height }));
                 } else if (type === 'main_ad') {
                   updateActivePage((prev) => ({
                     ...prev,

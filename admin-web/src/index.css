@@ -858,13 +858,13 @@ textarea { resize: vertical; }
   @apply flex flex-col min-h-[calc(100vh-64px)] bg-stone-100 text-stone-900;
 }
 .pub-studio-topbar {
-  @apply flex items-center justify-between px-6 py-2.5 bg-white border-b border-stone-200 gap-4 sticky top-0 z-20;
+  @apply flex flex-wrap items-center justify-between px-6 py-2.5 bg-white border-b border-stone-200 gap-4 sticky top-0 z-20;
 }
 .pub-studio-title-block {
-  @apply flex items-center gap-3;
+  @apply flex flex-wrap items-center gap-3;
 }
 .pub-studio-actions {
-  @apply flex items-center gap-2;
+  @apply flex flex-wrap items-center gap-2;
 }
 .pub-studio-workspace {
   @apply grid flex-1 overflow-hidden;
@@ -1002,6 +1002,9 @@ textarea { resize: vertical; }
 }
 .pub-newspaper-text > .pub-rich-page-content {
   display: contents;
+}
+.pub-newspaper-text > .pub-newspaper-segment {
+  display: block;
 }
 .pub-rich-page-content p {
   margin: 0;

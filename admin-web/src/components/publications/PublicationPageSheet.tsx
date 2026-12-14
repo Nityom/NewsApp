@@ -73,11 +73,63 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
   columnWidth: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const firstPartRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [bodyTop, setBodyTop] = useState(240);
+  const [firstPartHeight, setFirstPartHeight] = useState(0);
+  const [splitHtml, setSplitHtml] = useState<{ first: string; second: string } | null>(null);
   const spacerTop = image ? Math.max(0, image.y + 8 - bodyTop - 18) : 0;
   const wideImage = Boolean(image && image.width >= columnWidth * 0.65);
   const spacerWidth = image ? Math.min(columnWidth - 12, image.width + 16) : 0;
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element || !wideImage || !image || !content?.trim()) {
+      setSplitHtml(null);
+      return;
+    }
+    const html = toEditorHtml(content);
+    const measure = document.createElement('div');
+    const rich = document.createElement('div');
+    const styles = getComputedStyle(element);
+    measure.className = 'pub-matter-text pub-newspaper-text font-serif text-justify break-words';
+    measure.style.cssText = `position:fixed;left:-10000px;top:0;visibility:hidden;width:${element.clientWidth}px;font-family:${styles.fontFamily};font-size:${styles.fontSize};line-height:${styles.lineHeight};`;
+    rich.className = 'pub-rich-page-content';
+    rich.innerHTML = html;
+    measure.appendChild(rich);
+    document.body.appendChild(measure);
+    const topLimit = Math.max(0, image.y + 8 - bodyTop - 12);
+    const walker = document.createTreeWalker(rich, NodeFilter.SHOW_TEXT);
+    let cutNode: Text | null = null;
+    let cutOffset = 0;
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const value = node.textContent || '';
+      const words = value.matchAll(/\S+\s*/g);
+      for (const word of words) {
+        const end = (word.index || 0) + word[0].length;
+        const range = document.createRange();
+        range.setStart(node, word.index || 0);
+        range.setEnd(node, end);
+        if (range.getBoundingClientRect().bottom - measure.getBoundingClientRect().top > topLimit) break;
+        cutNode = node as Text;
+        cutOffset = end;
+      }
+    }
+    const before = document.createRange();
+    before.selectNodeContents(rich);
+    if (cutNode) before.setEnd(cutNode, cutOffset);
+    else before.collapse(true);
+    const after = document.createRange();
+    after.selectNodeContents(rich);
+    if (cutNode) after.setStart(cutNode, cutOffset);
+    const first = document.createElement('div');
+    first.appendChild(before.cloneContents());
+    const second = document.createElement('div');
+    second.appendChild(after.cloneContents());
+    measure.remove();
+    setSplitHtml((previous) => previous?.first === first.innerHTML && previous.second === second.innerHTML ? previous : { first: first.innerHTML, second: second.innerHTML });
+  }, [content, wideImage, image?.y, bodyTop, columnWidth]);
 
   useLayoutEffect(() => {
     const element = containerRef.current;
@@ -85,6 +137,7 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
     const fit = () => {
       const sheet = element.closest('.pub-sheet-paper');
       if (sheet) setBodyTop(Math.round(element.getBoundingClientRect().top - sheet.getBoundingClientRect().top));
+      if (firstPartRef.current) setFirstPartHeight(Math.round(firstPartRef.current.getBoundingClientRect().height));
       let size = 11.5;
       element.style.fontSize = `${size}px`;
       while (element.scrollHeight > element.clientHeight + 2 && size > 9) {
@@ -100,14 +153,18 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
     if (heading) observer.observe(heading);
     void document.fonts.ready.then(fit);
     return () => observer.disconnect();
-  }, [content]);
+  }, [content, splitHtml]);
 
   return <div className="h-full min-h-0 relative">
     <div ref={containerRef} className="pub-matter-text pub-newspaper-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
-      {image && image.y + image.height > 230 && image.y < 650 && (wideImage
-        ? <div aria-hidden="true" style={{ height: Math.max(0, image.y + 8 - bodyTop) + image.height + 18 }} />
-        : <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />)}
-      {renderContent(content)}
+      {wideImage && image && splitHtml ? <>
+        <div ref={firstPartRef} className="pub-rich-page-content pub-newspaper-segment" dangerouslySetInnerHTML={{ __html: splitHtml.first }} />
+        <div aria-hidden="true" style={{ height: Math.max(0, image.y + 8 + image.height + 12 - bodyTop - firstPartHeight) }} />
+        <div className="pub-rich-page-content pub-newspaper-segment" dangerouslySetInnerHTML={{ __html: splitHtml.second }} />
+      </> : <>
+        {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />}
+        {renderContent(content)}
+      </>}
     </div>
     {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
   </div>;
@@ -149,7 +206,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
 
   // Feature Image Coordinates (defaults if not yet set)
   const featX = page.featureImageX ?? (isNewspaper ? 35 : isCover ? 60 : 380);
-  const featY = isNewspaper ? Math.max(275, page.featureImageY ?? 275) : page.featureImageY ?? 110;
+  const featY = isNewspaper ? (page.featureImageY === undefined || page.featureImageY <= 275 ? 235 : page.featureImageY) : page.featureImageY ?? 110;
   const featW = page.featureImageWidth ?? (isNewspaper ? 250 : isCover ? 475 : 180);
   const featH = page.featureImageHeight ?? (isNewspaper ? 130 : isCover ? 440 : 220);
 
@@ -437,11 +494,11 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                   { title: page.section2Title, color: page.section2TitleColor || '#203889', subtitle: page.section2Subtitle, subtitleColor: page.section2SubtitleColor, subtitleAlign: page.section2SubtitleAlign, subtitleFree: isSec2SubtitleFree, content: page.section2Content },
                 ] as const).slice(0, page.isSplitPage ? 2 : 1).map((story, index) => (
                   <React.Fragment key={index}>
-                    <div className="min-w-0 min-h-[94px] flex flex-col items-center justify-start gap-2 pb-3" style={{ gridColumn: index + 1, gridRow: 1 }}>
+                    <div className="min-w-0 min-h-[74px] flex flex-col items-center justify-start gap-1 pb-2" style={{ gridColumn: index + 1, gridRow: 1 }}>
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
                       {renderSubtitle(story.subtitle, story.subtitleColor, story.subtitleAlign, 'sm', story.subtitleFree)}
                     </div>
-                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(275, page.section2ImageY ?? 275), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
+                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: page.section2ImageY === undefined || page.section2ImageY <= 275 ? 235 : page.section2ImageY, width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
                   </React.Fragment>
                 ))}
               </div>
@@ -820,7 +877,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             <DraggableResizableBox
               id="section2_image_box"
               x={page.section2ImageX ?? 310}
-              y={Math.max(275, page.section2ImageY ?? 275)}
+              y={page.section2ImageY === undefined || page.section2ImageY <= 275 ? 235 : page.section2ImageY}
               width={page.section2ImageWidth ?? 250}
               height={page.section2ImageHeight ?? 130}
               scale={scale}

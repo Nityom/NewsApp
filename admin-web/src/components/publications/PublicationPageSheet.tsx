@@ -75,7 +75,7 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
   const containerRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [bodyTop, setBodyTop] = useState(240);
-  const spacerTop = image ? Math.max(0, image.y - bodyTop - 10) : 0;
+  const spacerTop = image ? Math.max(0, image.y + 8 - bodyTop - 18) : 0;
   const spacerWidth = image ? (image.width >= columnWidth * 0.65 ? '100%' : Math.min(columnWidth - 12, image.width + 16)) : 0;
 
   useLayoutEffect(() => {
@@ -102,7 +102,7 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
   }, [content]);
 
   return <div className="h-full min-h-0 relative">
-    <div ref={containerRef} className="pub-matter-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
+    <div ref={containerRef} className="pub-matter-text pub-newspaper-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
       {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: spacerWidth === '100%' ? `inset(${spacerTop}px 0 0 0)` : `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />}
       {renderContent(content)}
     </div>

@@ -686,7 +686,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     const linesPerPage = Math.max(4, Math.floor(500 / (fontSize * lineHeight)));
     const maxCharacters = charactersPerLine * linesPerPage;
     if (content.length <= maxCharacters) {
-      return { firstPage: content, nextPage: '' };
+      return { firstPage: '', nextPage: content };
     }
 
     const splitAt = content.lastIndexOf(' ', maxCharacters);
@@ -730,10 +730,10 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       title: activePage.title,
       titleColor: activePage.titleColor,
       titleAlign: activePage.titleAlign,
-      subtitle: activePage.subtitle,
+      subtitle: isMonthly ? '' : activePage.subtitle,
       subtitleColor: activePage.subtitleColor,
       subtitleAlign: activePage.subtitleAlign,
-      subtitleMode: activePage.subtitleMode,
+      subtitleMode: isMonthly ? undefined : activePage.subtitleMode,
       subtitleX: activePage.subtitleX,
       subtitleY: activePage.subtitleY,
       subtitleWidth: activePage.subtitleWidth,
@@ -760,10 +760,10 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       section2Title: activePage.section2Title,
       section2TitleColor: activePage.section2TitleColor,
       section2TitleAlign: activePage.section2TitleAlign,
-      section2Subtitle: activePage.section2Subtitle,
+      section2Subtitle: isMonthly ? '' : activePage.section2Subtitle,
       section2SubtitleColor: activePage.section2SubtitleColor,
       section2SubtitleAlign: activePage.section2SubtitleAlign,
-      section2SubtitleMode: activePage.section2SubtitleMode,
+      section2SubtitleMode: isMonthly ? undefined : activePage.section2SubtitleMode,
       section2SubtitleX: activePage.section2SubtitleX,
       section2SubtitleY: activePage.section2SubtitleY,
       section2SubtitleWidth: activePage.section2SubtitleWidth,
@@ -789,7 +789,9 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       currentPages[targetIndex] = {
         ...existingPage,
         ...formatProps,
-        ...(story === 1 ? { content: nextPart } : { section2Content: nextPart }),
+        ...(isMonthly
+          ? { isSplitPage: false, title: story === 1 ? activePage.title : activePage.section2Title || activePage.title, content: nextPart, section2Content: '', section2Title: '' }
+          : story === 1 ? { content: nextPart } : { section2Content: nextPart }),
         continuationFromPageId: activePage.id,
       };
     } else {
@@ -800,12 +802,13 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         id: targetPageId,
         pageNumber: targetIndex + 1,
         ...formatProps,
-        content: story === 1 ? nextPart : '',
-        section2Content: story === 2 ? nextPart : '',
+        content: isMonthly || story === 1 ? nextPart : '',
+        section2Content: !isMonthly && story === 2 ? nextPart : '',
+        ...(isMonthly ? { isSplitPage: false, section2Title: '' } : {}),
         fontSize: activePage.fontSize || 14.5,
         lineHeight: activePage.lineHeight || 1.65,
         textAlign: activePage.textAlign || (activePage.title?.includes('आरती') ? 'center' : 'justify'),
-        title: activePage.title,
+        title: isMonthly && story === 2 ? activePage.section2Title || activePage.title : activePage.title,
         type: 'inner',
         ad: { type: 'none' },
         continuationFromPageId: activePage.id,

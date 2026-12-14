@@ -54,7 +54,7 @@ export interface PublicationPage {
   continuationSourceContent?: string;
   continuationCutIndex?: number;
   continuationFromPageId?: string;
-  continuationFromStory?: 1 | 2;
+  continuationFromStory?: 1 | 2 | 'both';
   continuationNotice?: string;
 
   // Two-section / split page support (divide page into 2 stories with 2 headings and 2 contents)

@@ -68,6 +68,43 @@ const stripHtml = (html?: string) => {
 const STORY_WORD_PATTERN = /[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\u200C\u200D]*(?:['’][\p{L}\p{M}\p{N}\u200C\u200D]+)*/gu;
 const storyWordCount = (html?: string) => stripHtml(html).match(STORY_WORD_PATTERN)?.length ?? 0;
 
+function moveContinuationToSecondColumn(page: PublicationPage): Partial<PublicationPage> {
+  const storyFields = [
+    ['title', 'section2Title'],
+    ['titleColor', 'section2TitleColor'],
+    ['titleAlign', 'section2TitleAlign'],
+    ['content', 'section2Content'],
+    ['subtitle', 'section2Subtitle'],
+    ['subtitleColor', 'section2SubtitleColor'],
+    ['subtitleAlign', 'section2SubtitleAlign'],
+    ['subtitleMode', 'section2SubtitleMode'],
+    ['subtitleX', 'section2SubtitleX'],
+    ['subtitleY', 'section2SubtitleY'],
+    ['subtitleWidth', 'section2SubtitleWidth'],
+    ['subtitleHeight', 'section2SubtitleHeight'],
+    ['subtitleSize', 'section2SubtitleSize'],
+    ['featureImageUrl', 'section2ImageUrl'],
+    ['featureImageX', 'section2ImageX'],
+    ['featureImageY', 'section2ImageY'],
+    ['featureImageWidth', 'section2ImageWidth'],
+    ['featureImageHeight', 'section2ImageHeight'],
+    ['reporterName', 'section2ReporterName'],
+    ['reporterMode', 'section2ReporterMode'],
+    ['reporterNameSize', 'section2ReporterNameSize'],
+    ['reporterNameColor', 'section2ReporterNameColor'],
+    ['reporterNameAlign', 'section2ReporterNameAlign'],
+    ['reporterX', 'section2ReporterX'],
+    ['reporterY', 'section2ReporterY'],
+    ['reporterWidth', 'section2ReporterWidth'],
+    ['reporterHeight', 'section2ReporterHeight'],
+  ] as const satisfies ReadonlyArray<readonly [keyof PublicationPage, keyof PublicationPage]>;
+
+  return Object.fromEntries(storyFields.flatMap(([first, second]) => [
+    [first, undefined],
+    [second, page[first]],
+  ]));
+}
+
 const todayForDateInput = () => {
   const today = new Date();
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -666,15 +703,25 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   const continueMonthlyStory = (story: 1 | 2, firstPart: string, nextPart: string) => {
     if (!activePublication || !activePage || !stripHtml(nextPart)) return;
 
-    const continuation: PublicationPage = {
+    const pages = [...activePublication.pages];
+    let nextIndex = pages.findIndex((page, index) =>
+      index > activePageIndex &&
+      page.continuationFromPageId === activePage.id &&
+      page.continuationFromStory &&
+      // A manually divided page may already contain a separate article.
+      (!page.isSplitPage || page.continuationFromStory === 'both'),
+    );
+    const existing = nextIndex >= 0 ? pages[nextIndex] : undefined;
+    const title = story === 1 ? activePage.title : activePage.section2Title || 'दुसरी बातमी';
+    const titleColor = story === 1 ? activePage.titleColor : activePage.section2TitleColor ?? '#203889';
+    const titleAlign = story === 1 ? activePage.titleAlign : activePage.section2TitleAlign;
+    const headingAndContent = { title, titleColor, titleAlign, content: nextPart };
+    const continuation: PublicationPage = existing ? { ...existing } : {
       id: `p_page_${Date.now()}_${activePageIndex + 2}`,
       pageNumber: activePageIndex + 2,
       type: 'inner',
       layoutPreset: 'monthly-news',
-      title: story === 1 ? activePage.title : activePage.section2Title || 'दुसरी बातमी',
-      titleColor: story === 1 ? activePage.titleColor : activePage.section2TitleColor ?? '#203889',
-      titleAlign: story === 1 ? activePage.titleAlign : activePage.section2TitleAlign,
-      content: nextPart,
+      ...headingAndContent,
       fontSize: activePage.fontSize,
       lineHeight: activePage.lineHeight,
       textAlign: activePage.textAlign,
@@ -682,20 +729,54 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       continuationFromPageId: activePage.id,
       continuationFromStory: story,
     };
+
+    if (existing) {
+      const singleStory = existing.continuationFromStory;
+      if (singleStory === story) {
+        continuation.content = [nextPart, existing.content].filter(Boolean).join('\n');
+      } else if (singleStory === 'both') {
+        const field = story === 1 ? 'content' : 'section2Content';
+        continuation[field] = [nextPart, existing[field]].filter(Boolean).join('\n');
+      } else {
+        continuation.isSplitPage = true;
+        continuation.splitDirection = 'horizontal';
+        continuation.continuationFromStory = 'both';
+        if (story === 1) {
+          Object.assign(continuation, moveContinuationToSecondColumn(existing), headingAndContent);
+          // If the former single story has another continuation, its source
+          // column has now moved from the first slot to the second.
+          for (const [index, page] of pages.entries()) {
+            if (page.continuationFromPageId === existing.id && page.continuationFromStory === 1) {
+              pages[index] = { ...page, continuationFromStory: 2 };
+            }
+          }
+        } else {
+          continuation.section2Title = title;
+          continuation.section2TitleColor = titleColor;
+          continuation.section2TitleAlign = titleAlign;
+          continuation.section2Content = nextPart;
+        }
+      }
+    }
+
     pushHistory(activePublication, activePageIndex, true);
-    const pages = [...activePublication.pages];
     pages[activePageIndex] = {
       ...activePage,
       ...(story === 1 ? { content: firstPart } : { section2Content: firstPart }),
     };
-    pages.splice(activePageIndex + 1, 0, continuation);
+    if (existing) {
+      pages[nextIndex] = continuation;
+    } else {
+      nextIndex = activePageIndex + 1;
+      pages.splice(nextIndex, 0, continuation);
+    }
     setActivePublication({
       ...activePublication,
       pages: pages.map((page, index) => ({ ...page, pageNumber: index + 1 })),
       updatedAt: Date.now(),
     });
     setSelectedElementId(null);
-    setActivePageIndex(activePageIndex + 1);
+    setActivePageIndex(nextIndex);
   };
 
   const splitContentForContinuation = (page: PublicationPage, content = page.content) => {
@@ -884,12 +965,21 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
     if (isMonthly && activePage?.continuationFromStory && activePage.continuationFromPageId === sourcePage.id) {
       const story = activePage.continuationFromStory;
-      const field = story === 1 ? 'content' : 'section2Content';
+      const join = (first?: string, rest?: string) => [first, rest].filter(Boolean).join('\n');
+      const restoredStories: Partial<PublicationPage> = {};
+      if (story !== 2) restoredStories.content = join(sourcePage.content, activePage.content);
+      if (story !== 1) {
+        const remaining = story === 'both' ? activePage.section2Content : activePage.content;
+        restoredStories.section2Content = join(sourcePage.section2Content, remaining);
+      }
       const pages = activePublication.pages.filter((page) => page.id !== activePage.id).map((page, index) => ({
         ...page,
         pageNumber: index + 1,
-        ...(page.id === sourcePage.id ? { [field]: [page[field], activePage.content].filter(Boolean).join('\n') } : {}),
-        ...(page.continuationFromPageId === activePage.id ? { continuationFromPageId: sourcePage.id, continuationFromStory: story } : {}),
+        ...(page.id === sourcePage.id ? restoredStories : {}),
+        ...(page.continuationFromPageId === activePage.id ? {
+          continuationFromPageId: sourcePage.id,
+          continuationFromStory: story === 'both' ? page.continuationFromStory : story,
+        } : {}),
       }));
       setActivePublication({ ...activePublication, pages, updatedAt: Date.now() });
       setSelectedElementId(null);

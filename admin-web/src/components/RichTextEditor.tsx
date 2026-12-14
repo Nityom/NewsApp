@@ -38,6 +38,7 @@ interface RichTextEditorProps {
   maxWords?: number;
   toolbarPosition?: 'top' | 'bottom';
   onCutToNextPage?: (firstPart: string, nextPart: string) => void;
+  onContinueToNextPage?: (firstPart: string, nextPart: string) => void;
   onUndo?: () => void;
   onRedo?: () => void;
   canUndo?: boolean;
@@ -55,6 +56,7 @@ export function RichTextEditor({
   maxWords,
   toolbarPosition = 'top',
   onCutToNextPage,
+  onContinueToNextPage,
   onUndo,
   onRedo,
   canUndo = false,
@@ -190,6 +192,52 @@ export function RichTextEditor({
       },
     },
   ];
+
+  function handleContinue() {
+    if (!editor || !onContinueToNextPage || editor.isEmpty) return;
+    const { doc, selection } = editor.state;
+    const serializer = DOMSerializer.fromSchema(editor.schema);
+    const serialize = (from: number, to: number) => {
+      const element = document.createElement('div');
+      element.appendChild(serializer.serializeFragment(doc.cut(from, to).content));
+      return element.innerHTML;
+    };
+
+    let cut = selection.from;
+    if (!editor.isFocused || !doc.textBetween(cut, doc.content.size, ' ').trim()) {
+      // With no cursor inside the story, choose a word boundary near its midpoint.
+      // A story containing one word can move in full.
+      let closest = Infinity;
+      cut = 0;
+      doc.descendants((node, position) => {
+        for (const match of node.text?.matchAll(/\s+(?=\S)/gu) ?? []) {
+          const boundary = position + match.index + match[0].length;
+          const distance = Math.abs(boundary - doc.content.size / 2);
+          if (distance < closest) {
+            cut = boundary;
+            closest = distance;
+          }
+        }
+        if (node.isTextblock && position > 0 && node.textContent.trim()) {
+          const distance = Math.abs(position - doc.content.size / 2);
+          if (distance < closest) {
+            cut = position;
+            closest = distance;
+          }
+        }
+      });
+    } else {
+      const { parent, parentOffset } = selection.$from;
+      const before = parent.textBetween(0, parentOffset, ' ', ' ');
+      const after = parent.textBetween(parentOffset, parent.content.size, ' ', ' ');
+      if (/\S$/u.test(before) && /^\S/u.test(after)) {
+        cut -= before.match(/\S+$/u)?.[0].length ?? 0;
+      }
+    }
+
+    const remaining = serialize(cut, doc.content.size);
+    onContinueToNextPage(cut > 0 ? serialize(0, cut) : '', remaining);
+  }
 
   function handleScissorCut() {
     if (!editor || !onCutToNextPage) return;
@@ -364,6 +412,18 @@ export function RichTextEditor({
           </button>
         )}
       </div>}
+      {onContinueToNextPage && (
+        <button
+          type="button"
+          className="pub-btn pub-btn-secondary mt-2"
+          disabled={editor.isEmpty}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={handleContinue}
+          title="Place the cursor where the next page should begin"
+        >
+          Continue on next page →
+        </button>
+      )}
     </div>
   );
 }

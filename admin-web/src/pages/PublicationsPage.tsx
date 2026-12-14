@@ -644,7 +644,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   const activePage = activePublication?.pages[activePageIndex] || null;
 
   const sourceContinuationPage = activePage
-    ? activePublication?.pages.find((p) => p.continuationPageId === activePage.id)
+    ? activePublication?.pages.find((p) => p.id === activePage.continuationFromPageId || p.continuationPageId === activePage.id)
     : undefined;
   const targetContinuationPage = activePage?.continuationPageId
     ? activePublication?.pages.find((p) => p.id === activePage.continuationPageId)
@@ -661,6 +661,41 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       pages: updatedPages,
       updatedAt: Date.now(),
     });
+  };
+
+  const continueMonthlyStory = (story: 1 | 2, firstPart: string, nextPart: string) => {
+    if (!activePublication || !activePage || !stripHtml(nextPart)) return;
+
+    const continuation: PublicationPage = {
+      id: `p_page_${Date.now()}_${activePageIndex + 2}`,
+      pageNumber: activePageIndex + 2,
+      type: 'inner',
+      layoutPreset: 'monthly-news',
+      title: story === 1 ? activePage.title : activePage.section2Title || 'दुसरी बातमी',
+      titleColor: story === 1 ? activePage.titleColor : activePage.section2TitleColor ?? '#203889',
+      titleAlign: story === 1 ? activePage.titleAlign : activePage.section2TitleAlign,
+      content: nextPart,
+      fontSize: activePage.fontSize,
+      lineHeight: activePage.lineHeight,
+      textAlign: activePage.textAlign,
+      ad: { type: 'none' },
+      continuationFromPageId: activePage.id,
+      continuationFromStory: story,
+    };
+    pushHistory(activePublication, activePageIndex, true);
+    const pages = [...activePublication.pages];
+    pages[activePageIndex] = {
+      ...activePage,
+      ...(story === 1 ? { content: firstPart } : { section2Content: firstPart }),
+    };
+    pages.splice(activePageIndex + 1, 0, continuation);
+    setActivePublication({
+      ...activePublication,
+      pages: pages.map((page, index) => ({ ...page, pageNumber: index + 1 })),
+      updatedAt: Date.now(),
+    });
+    setSelectedElementId(null);
+    setActivePageIndex(activePageIndex + 1);
   };
 
   const splitContentForContinuation = (page: PublicationPage, content = page.content) => {
@@ -846,6 +881,21 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   const handleMergeBack = (sourcePage: PublicationPage) => {
     if (!activePublication) return;
     pushHistory(activePublication, activePageIndex, true);
+
+    if (isMonthly && activePage?.continuationFromStory && activePage.continuationFromPageId === sourcePage.id) {
+      const story = activePage.continuationFromStory;
+      const field = story === 1 ? 'content' : 'section2Content';
+      const pages = activePublication.pages.filter((page) => page.id !== activePage.id).map((page, index) => ({
+        ...page,
+        pageNumber: index + 1,
+        ...(page.id === sourcePage.id ? { [field]: [page[field], activePage.content].filter(Boolean).join('\n') } : {}),
+        ...(page.continuationFromPageId === activePage.id ? { continuationFromPageId: sourcePage.id, continuationFromStory: story } : {}),
+      }));
+      setActivePublication({ ...activePublication, pages, updatedAt: Date.now() });
+      setSelectedElementId(null);
+      setActivePageIndex(pages.findIndex((page) => page.id === sourcePage.id));
+      return;
+    }
 
     const continuationId = sourcePage.continuationPageId;
     const continuation = continuationId
@@ -2984,16 +3034,13 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           placeholder="Type story 1 content here..."
                           minHeight={150}
                           toolbarPosition="bottom"
-                          onCutToNextPage={handleScissorCut}
+                          onCutToNextPage={isMonthly ? undefined : handleScissorCut}
+                          onContinueToNextPage={isMonthly ? (first, next) => continueMonthlyStory(1, first, next) : undefined}
                           onUndo={handleUndo}
                           onRedo={handleRedo}
                           canUndo={historyPast.length > 0}
                           canRedo={historyFuture.length > 0}
                         />
-                        {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mt-2" onClick={() => {
-                          const { firstPage, nextPage } = splitContentForContinuation(activePage);
-                          handleScissorCut(firstPage, nextPage, true, 1);
-                        }}>Continue Story 1 on second page →</button>}
                       </div>
 
                       {/* Story 1 Reporter Name */}
@@ -3279,15 +3326,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           placeholder="Type story 2 content here..."
                           minHeight={150}
                           toolbarPosition="bottom"
+                          onContinueToNextPage={isMonthly ? (first, next) => continueMonthlyStory(2, first, next) : undefined}
                           onUndo={handleUndo}
                           onRedo={handleRedo}
                           canUndo={historyPast.length > 0}
                           canRedo={historyFuture.length > 0}
                         />
-                        {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mt-2" onClick={() => {
-                          const { firstPage, nextPage } = splitContentForContinuation(activePage, activePage.section2Content || '');
-                          handleScissorCut(firstPage, nextPage, true, 2);
-                        }}>Continue Story 2 on second page →</button>}
                       </div>
 
                       {/* Story 2 Reporter Name */}
@@ -3577,6 +3621,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                         ))}
                       </div>
                       <RichTextEditor
+                        key={activePage.id}
                         value={activePage.content}
                         maxWords={isMonthly ? Math.max(320, storyWordCount(activePage.content)) : undefined}
                         onChange={(content) =>
@@ -3585,7 +3630,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                         placeholder="Type verses, article text, or news matter here..."
                         minHeight={220}
                         toolbarPosition="bottom"
-                        onCutToNextPage={handleScissorCut}
+                        onCutToNextPage={isMonthly ? undefined : handleScissorCut}
+                        onContinueToNextPage={isMonthly ? (first, next) => continueMonthlyStory(1, first, next) : undefined}
                         onUndo={handleUndo}
                         onRedo={handleRedo}
                         canUndo={historyPast.length > 0}
@@ -3762,7 +3808,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50/70 text-xs font-semibold text-stone-800 space-y-2">
+                {!isMonthly && <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50/70 text-xs font-semibold text-stone-800 space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-2 cursor-pointer m-0">
                       <input
@@ -3792,7 +3838,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                       Place your cursor inside the article text and click the <strong>✂️ Cut to Next Page</strong> button in the editor toolbar to cut and bring the rest to the next page.
                     </span>
                   </div>
-                </div>
+                </div>}
 
                 {/* Feature Image Section */}
                 <div className="border-t border-stone-200 pt-3 mt-1">

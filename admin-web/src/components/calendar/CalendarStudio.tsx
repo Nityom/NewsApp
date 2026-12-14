@@ -1058,9 +1058,9 @@ export const CalendarStudio: React.FC = () => {
             <span
               role="alert"
               title={calendarCloudSyncError ?? 'Calendar cloud sync failed.'}
-              className="text-[10px] font-semibold text-red-700"
+              className="text-[10px] font-semibold text-red-700 max-w-[320px] break-words"
             >
-              Not synced
+              Not synced: {calendarCloudSyncError ?? 'Calendar cloud sync failed.'}
             </span>
           )}
 

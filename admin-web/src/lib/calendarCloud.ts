@@ -62,6 +62,7 @@ async function uploadCalendarImages(calendar: CalendarProject): Promise<Calendar
 }
 
 async function syncCalendar(calendar: CalendarProject): Promise<CalendarProject> {
+  await authenticateCalendarAdmin();
   const remoteCalendar = await calendarConvex.query(api.calendars.get, { id: calendar.id });
   if (remoteCalendar && remoteCalendar.updatedAt >= calendar.updatedAt) {
     await saveCalendar(remoteCalendar);
@@ -69,7 +70,6 @@ async function syncCalendar(calendar: CalendarProject): Promise<CalendarProject>
   }
 
   const publishedCalendar = await uploadCalendarImages(calendar);
-  await authenticateCalendarAdmin();
   const storedCalendar = await calendarConvex.mutation(api.calendars.upsert, {
     calendar: publishedCalendar,
   });

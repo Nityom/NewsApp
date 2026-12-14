@@ -151,6 +151,7 @@ export interface Publication {
   pageSize: 'A4' | 'Tabloid';
   publicationType?: 'special' | 'monthly';
   monthFolder?: string;
+  newsDate?: string; // YYYY-MM-DD; used to organize monthly booklets by day
 }
 
 export interface AdPreset {

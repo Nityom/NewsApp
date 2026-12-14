@@ -66,6 +66,11 @@ const stripHtml = (html?: string) => {
   return html.replace(/<[^>]+>/g, '').trim();
 };
 
+const todayForDateInput = () => {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+};
+
 export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'monthly' }) {
   const isMonthly = mode === 'monthly';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -106,6 +111,11 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   const [selectedMonthFolder, setSelectedMonthFolder] = useState<string>('all');
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [isSaveFolderModalOpen, setIsSaveFolderModalOpen] = useState(false);
+  const [saveFolderChoice, setSaveFolderChoice] = useState('');
+  const [saveNewFolderName, setSaveNewFolderName] = useState('');
+  const [saveBookletName, setSaveBookletName] = useState('');
+  const [saveNewsDate, setSaveNewsDate] = useState('');
 
   // Collect all month folders (custom list + any folder found on monthly publications)
   const allMonthFolders = useMemo(() => {
@@ -127,9 +137,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
   // Displayed publications filtered by active month folder
   const displayedPubs = useMemo(() => {
-    if (!isMonthly || selectedMonthFolder === 'all') return currentPubs;
-    return currentPubs.filter(
+    if (!isMonthly) return currentPubs;
+    const inFolder = selectedMonthFolder === 'all' ? currentPubs : currentPubs.filter(
       (p) => (p.monthFolder || allMonthFolders[0]) === selectedMonthFolder
+    );
+    return [...inFolder].sort((a, b) =>
+      (b.newsDate || '').localeCompare(a.newsDate || '') || b.updatedAt - a.updatedAt
     );
   }, [isMonthly, currentPubs, selectedMonthFolder, allMonthFolders]);
 
@@ -452,6 +465,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       category: isMonthly ? 'Monthly Edition' : 'Special Edition',
       publicationType: isMonthly ? 'monthly' : 'special',
       monthFolder: isMonthly ? activeFolder : undefined,
+      newsDate: isMonthly ? todayForDateInput() : undefined,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       pageOrientation: 'portrait',
@@ -566,10 +580,18 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     }
   };
 
-  const handleSaveActivePub = async () => {
+  const handleSaveActivePub = async (details?: { folder: string; title: string; date: string }) => {
     if (!activePublication) return;
     setSaveStatus('Saving to device...');
-    const publicationToSave = { ...activePublication, updatedAt: Date.now() };
+    const publicationToSave = {
+      ...activePublication,
+      ...(isMonthly ? {
+        monthFolder: details?.folder || activePublication.monthFolder || allMonthFolders[0],
+        title: details?.title || activePublication.title,
+        newsDate: details?.date || activePublication.newsDate,
+      } : {}),
+      updatedAt: Date.now(),
+    };
     try {
       await savePublication(publicationToSave);
       setSaveStatus('Syncing to Cloud (Convex & Cloudinary)...');
@@ -582,6 +604,26 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     }
     await loadPublications(false);
     setTimeout(() => setSaveStatus(''), 3000);
+  };
+
+  const handleSaveClick = () => {
+    if (!isMonthly || !activePublication) {
+      void handleSaveActivePub();
+      return;
+    }
+    setSaveFolderChoice(activePublication.monthFolder || allMonthFolders[0] || '__new__');
+    setSaveNewFolderName('');
+    setSaveBookletName(activePublication.title);
+    setSaveNewsDate(activePublication.newsDate || todayForDateInput());
+    setIsSaveFolderModalOpen(true);
+  };
+
+  const handleConfirmMonthlySave = async () => {
+    const folder = (saveFolderChoice === '__new__' ? saveNewFolderName : saveFolderChoice).trim();
+    const title = saveBookletName.trim();
+    if (!folder || !title || !saveNewsDate) return;
+    setIsSaveFolderModalOpen(false);
+    await handleSaveActivePub({ folder, title, date: saveNewsDate });
   };
 
   // Page Operations
@@ -640,11 +682,11 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     };
   };
 
-  const handleScissorCut = (firstPart: string, nextPart: string) => {
+  const handleScissorCut = (firstPart: string, nextPart: string, allowEmpty = false) => {
     if (!activePublication || !activePage) return;
 
     const plainNext = nextPart.replace(/<[^>]*>/g, '').trim();
-    if (!plainNext) {
+    if (!plainNext && !allowEmpty) {
       setSaveStatus('⚠️ Place cursor or select text to cut to the next page.');
       setTimeout(() => setSaveStatus(''), 3000);
       return;
@@ -665,14 +707,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       }
     }
 
-    // 2. If not yet linked, check if an existing inner page immediately follows
-    if (targetIndex === -1 && currentPageIndex + 1 < currentPages.length) {
-      const nextPage = currentPages[currentPageIndex + 1];
-      if (nextPage.type !== 'cover') {
-        targetIndex = currentPageIndex + 1;
-      }
-    }
-
+    // A new page keeps the content of existing pages intact.
     // Comprehensive format inheritance: Ensure target page matches activePage EXACTLY
     const formatProps: Partial<PublicationPage> = {
       type: 'inner',
@@ -783,7 +818,9 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     // CRUCIAL: Immediately switch the user to the continuation page so it never disappears!
     setActivePageIndex(targetIndex);
 
-    setSaveStatus(`✂️ Story cut! Remaining text placed on Page ${targetIndex + 1}.`);
+    setSaveStatus(plainNext
+      ? `✂️ Remaining text placed on Page ${targetIndex + 1}.`
+      : `Page ${targetIndex + 1} added for continued content.`);
     setTimeout(() => setSaveStatus(''), 4500);
   };
 
@@ -801,11 +838,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         ? `${sourcePage.content}\n${continuation.content}`.trim()
         : sourcePage.content;
 
-    // Only delete the page if booklet has > 4 pages AND it was an auto-created continuation page
+    // Remove only the page created for this continuation.
     const shouldDeletePage =
       continuationId &&
-      activePublication.pages.length > 4 &&
-      continuation?.id.startsWith('p_page_');
+      activePublication.pages.length > 1 &&
+      continuation?.id.startsWith('p_page_') &&
+      continuation.continuationFromPageId === sourcePage.id;
 
     const pages = shouldDeletePage
       ? activePublication.pages.filter((page) => page.id !== continuationId)
@@ -848,8 +886,10 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       return;
     }
 
+    if (activePage.continuationPageId) return;
+
     const { firstPage, nextPage } = splitContentForContinuation(activePage);
-    handleScissorCut(firstPage, nextPage);
+    handleScissorCut(firstPage, nextPage, true);
   };
 
   const handleAddPage = () => {
@@ -1412,6 +1452,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
                           <h3 className="pub-dash-card-title">{pub.title}</h3>
                           <div className="pub-dash-card-meta">
+                            {isMonthly && pub.newsDate && <><span>🗓️ {pub.newsDate}</span><span>•</span></>}
                             <span>📄 {pub.pages.length} Pages</span>
                             <span>•</span>
                             <span>📍 {pub.masterHeader.cityLocation}</span>
@@ -1718,12 +1759,48 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           <button
             type="button"
             className="pub-btn pub-btn-secondary bg-emerald-700 hover:bg-emerald-800 text-white"
-            onClick={handleSaveActivePub}
+            onClick={handleSaveClick}
           >
             <Check size={16} /> Save Changes
           </button>
         </div>
       </header>
+
+      {isMonthly && isSaveFolderModalOpen && (
+        <div className="fixed inset-0 z-[50000] bg-stone-950/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="save-folder-title">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="save-folder-title" className="text-lg font-bold text-stone-900 m-0">Save monthly booklet</h2>
+              <button type="button" onClick={() => setIsSaveFolderModalOpen(false)} aria-label="Close" className="text-stone-500 hover:text-stone-900"><X size={18} /></button>
+            </div>
+            <label className="block text-sm font-semibold text-stone-700">
+              Booklet name
+              <input className="pub-input w-full mt-1" value={saveBookletName} onChange={(event) => setSaveBookletName(event.target.value)} placeholder="e.g. School news, 14 December" />
+            </label>
+            <label className="block text-sm font-semibold text-stone-700">
+              News date
+              <input type="date" className="pub-input w-full mt-1" value={saveNewsDate} onChange={(event) => setSaveNewsDate(event.target.value)} />
+            </label>
+            <label className="block text-sm font-semibold text-stone-700">
+              Save in folder
+              <select className="pub-input w-full mt-1" value={saveFolderChoice} onChange={(event) => setSaveFolderChoice(event.target.value)}>
+                {allMonthFolders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
+                <option value="__new__">+ New folder</option>
+              </select>
+            </label>
+            {saveFolderChoice === '__new__' && (
+              <label className="block text-sm font-semibold text-stone-700">
+                New folder name
+                <input className="pub-input w-full mt-1" autoFocus value={saveNewFolderName} onChange={(event) => setSaveNewFolderName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleConfirmMonthlySave(); }} placeholder="e.g. December 2026" />
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="pub-btn pub-btn-secondary" onClick={() => setIsSaveFolderModalOpen(false)}>Cancel</button>
+              <button type="button" className="pub-btn pub-btn-primary" disabled={!((saveFolderChoice === '__new__' ? saveNewFolderName : saveFolderChoice).trim()) || !saveBookletName.trim() || !saveNewsDate} onClick={() => void handleConfirmMonthlySave()}><Save size={15} /> Save booklet</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ======================================================== */}
       {/* MULTI-PAGE BOOKLET PRINT PREVIEW & DOWNLOAD MODAL */}

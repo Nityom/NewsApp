@@ -664,14 +664,14 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     });
   };
 
-  const splitContentForContinuation = (page: PublicationPage) => {
-    if (!page.content || !page.content.trim()) {
+  const splitContentForContinuation = (page: PublicationPage, content = page.content) => {
+    if (!content || !content.trim()) {
       return { firstPage: '', nextPage: '' };
     }
 
     // If HTML paragraphs exist, split cleanly at paragraph boundaries (</p>)
-    if (page.content.includes('</p>')) {
-      const parts = page.content.split('</p>').map((p) => p.trim()).filter(Boolean);
+    if (content.includes('</p>')) {
+      const parts = content.split('</p>').map((p) => p.trim()).filter(Boolean);
       if (parts.length > 1) {
         const mid = Math.ceil(parts.length / 2);
         const firstPage = parts.slice(0, mid).map((p) => (p.endsWith('>') ? p : `${p}</p>`)).join('');
@@ -685,19 +685,19 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     const charactersPerLine = Math.max(12, Math.floor(500 / (fontSize * 0.55)));
     const linesPerPage = Math.max(4, Math.floor(500 / (fontSize * lineHeight)));
     const maxCharacters = charactersPerLine * linesPerPage;
-    if (page.content.length <= maxCharacters) {
-      return { firstPage: page.content, nextPage: '' };
+    if (content.length <= maxCharacters) {
+      return { firstPage: content, nextPage: '' };
     }
 
-    const splitAt = page.content.lastIndexOf(' ', maxCharacters);
+    const splitAt = content.lastIndexOf(' ', maxCharacters);
     const boundary = splitAt > maxCharacters * 0.65 ? splitAt : maxCharacters;
     return {
-      firstPage: page.content.slice(0, boundary).trimEnd(),
-      nextPage: page.content.slice(boundary).trimStart(),
+      firstPage: content.slice(0, boundary).trimEnd(),
+      nextPage: content.slice(boundary).trimStart(),
     };
   };
 
-  const handleScissorCut = (firstPart: string, nextPart: string, allowEmpty = false) => {
+  const handleScissorCut = (firstPart: string, nextPart: string, allowEmpty = false, story: 1 | 2 = 1) => {
     if (!activePublication || !activePage) return;
 
     const plainNext = nextPart.replace(/<[^>]*>/g, '').trim();
@@ -789,7 +789,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       currentPages[targetIndex] = {
         ...existingPage,
         ...formatProps,
-        content: nextPart,
+        ...(story === 1 ? { content: nextPart } : { section2Content: nextPart }),
         continuationFromPageId: activePage.id,
       };
     } else {
@@ -800,7 +800,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         id: targetPageId,
         pageNumber: targetIndex + 1,
         ...formatProps,
-        content: nextPart,
+        content: story === 1 ? nextPart : '',
+        section2Content: story === 2 ? nextPart : '',
         fontSize: activePage.fontSize || 14.5,
         lineHeight: activePage.lineHeight || 1.65,
         textAlign: activePage.textAlign || (activePage.title?.includes('आरती') ? 'center' : 'justify'),
@@ -815,7 +816,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     // Update source page with firstPart and continuation link
     currentPages[currentPageIndex] = {
       ...currentPages[currentPageIndex],
-      content: firstPart,
+      ...(story === 1 ? { content: firstPart } : { section2Content: firstPart }),
       continueOnNextPage: true,
       continuationPageId: targetPageId,
     };
@@ -1031,12 +1032,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           featureImageUrl: base64,
           featureImagePosition: 'free',
           featureImageX: prev.featureImageX ?? (prev.layoutPreset === 'monthly-news' ? 35 : prev.type === 'cover' ? 60 : 380),
-          featureImageY: prev.featureImageY ?? (prev.layoutPreset === 'monthly-news' ? 220 : 110),
+          featureImageY: prev.featureImageY ?? (prev.layoutPreset === 'monthly-news' ? 250 : 110),
           featureImageWidth: prev.featureImageWidth ?? (prev.layoutPreset === 'monthly-news' ? 250 : prev.type === 'cover' ? 475 : 180),
           featureImageHeight: prev.featureImageHeight ?? (prev.layoutPreset === 'monthly-news' ? 130 : prev.type === 'cover' ? 440 : 220),
         }));
       } else if (target === 'section2') {
-        updateUploadedPage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 220, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
+        updateUploadedPage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 250, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
       } else if (target === 'ad') {
         updateUploadedPage((prev) => ({
           ...prev,
@@ -2365,12 +2366,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                     ...prev,
                     featureImagePosition: 'free',
                     featureImageX: coords.x,
-                    featureImageY: coords.y,
+                    featureImageY: isMonthly ? Math.max(250, coords.y) : coords.y,
                     featureImageWidth: coords.width,
                     featureImageHeight: coords.height,
                   }));
                 } else if (type === 'section2_image') {
-                  updateActivePage((prev) => ({ ...prev, section2ImageX: coords.x, section2ImageY: coords.y, section2ImageWidth: coords.width, section2ImageHeight: coords.height }));
+                  updateActivePage((prev) => ({ ...prev, section2ImageX: coords.x, section2ImageY: isMonthly ? Math.max(250, coords.y) : coords.y, section2ImageWidth: coords.width, section2ImageHeight: coords.height }));
                 } else if (type === 'main_ad') {
                   updateActivePage((prev) => ({
                     ...prev,
@@ -2953,7 +2954,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
                       {/* Story 1 Content */}
                       <div className="pub-control-group">
-                        <label>Story 1 Content{isMonthly && ` (${storyWordCount(activePage.content)}/150 words)`}</label>
+                        <label>Story 1 Content{isMonthly && ` (${storyWordCount(activePage.content)} words)`}</label>
                         {isMonthly && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 1 photo — drag and resize on page<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'feature')} /></label>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
@@ -2975,7 +2976,6 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                         <RichTextEditor
                           key={`${activePage.id}-story-1-content`}
                           value={activePage.content}
-                          maxWords={isMonthly ? Math.max(150, storyWordCount(activePage.content)) : undefined}
                           onChange={(content) =>
                             updateActivePage((prev) => ({ ...prev, content }))
                           }
@@ -2988,6 +2988,10 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           canUndo={historyPast.length > 0}
                           canRedo={historyFuture.length > 0}
                         />
+                        {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mt-2" onClick={() => {
+                          const { firstPage, nextPage } = splitContentForContinuation(activePage);
+                          handleScissorCut(firstPage, nextPage, true, 1);
+                        }}>Continue Story 1 on second page →</button>}
                       </div>
 
                       {/* Story 1 Reporter Name */}
@@ -3245,7 +3249,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
                       {/* Story 2 Content */}
                       <div className="pub-control-group">
-                        <label>Story 2 Content{isMonthly && ` (${storyWordCount(activePage.section2Content)}/150 words)`}</label>
+                        <label>Story 2 Content{isMonthly && ` (${storyWordCount(activePage.section2Content)} words)`}</label>
                         {isMonthly && <div className="mb-2"><label className="block text-xs font-semibold text-stone-700">Story 2 photo — drag and resize on page<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'section2')} /></label>{activePage.section2ImageUrl && <button type="button" className="text-xs text-red-700 mt-1" onClick={() => updateActivePage((prev) => ({ ...prev, section2ImageUrl: undefined }))}>Remove Story 2 photo</button>}</div>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
@@ -3267,7 +3271,6 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                         <RichTextEditor
                           key={`${activePage.id}-story-2-content`}
                           value={activePage.section2Content || ''}
-                          maxWords={isMonthly ? Math.max(150, storyWordCount(activePage.section2Content)) : undefined}
                           onChange={(section2Content) =>
                             updateActivePage((prev) => ({ ...prev, section2Content }))
                           }
@@ -3279,6 +3282,10 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           canUndo={historyPast.length > 0}
                           canRedo={historyFuture.length > 0}
                         />
+                        {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mt-2" onClick={() => {
+                          const { firstPage, nextPage } = splitContentForContinuation(activePage, activePage.section2Content || '');
+                          handleScissorCut(firstPage, nextPage, true, 2);
+                        }}>Continue Story 2 on second page →</button>}
                       </div>
 
                       {/* Story 2 Reporter Name */}

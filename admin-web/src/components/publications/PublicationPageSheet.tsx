@@ -64,18 +64,26 @@ const formatMarathiDate = (dateStr?: string): string => {
   return result;
 };
 
-function NewspaperStoryText({ content, renderContent, interactive }: {
+function NewspaperStoryText({ content, renderContent, interactive, image, columnX, columnWidth }: {
   content?: string;
   renderContent: (value?: string) => React.ReactNode;
   interactive: boolean;
+  image?: { x: number; y: number; width: number; height: number };
+  columnX: number;
+  columnWidth: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  const [bodyTop, setBodyTop] = useState(240);
+  const spacerTop = image ? Math.max(0, image.y - bodyTop - 10) : 0;
+  const spacerWidth = image ? (image.width >= columnWidth * 0.65 ? columnWidth : Math.min(columnWidth - 12, image.width + 16)) : 0;
 
   useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
     const fit = () => {
+      const sheet = element.closest('.pub-sheet-paper');
+      if (sheet) setBodyTop(Math.round(element.getBoundingClientRect().top - sheet.getBoundingClientRect().top));
       let size = 11.5;
       element.style.fontSize = `${size}px`;
       while (element.scrollHeight > element.clientHeight + 2 && size > 9) {
@@ -87,12 +95,15 @@ function NewspaperStoryText({ content, renderContent, interactive }: {
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(element);
+    const heading = element.parentElement?.previousElementSibling;
+    if (heading) observer.observe(heading);
     void document.fonts.ready.then(fit);
     return () => observer.disconnect();
   }, [content]);
 
   return <div className="flex-1 min-h-0 relative">
     <div ref={containerRef} className="pub-matter-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
+      {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '6px', opacity: 0 }} />}
       {renderContent(content)}
     </div>
     {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
@@ -135,7 +146,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
 
   // Feature Image Coordinates (defaults if not yet set)
   const featX = page.featureImageX ?? (isNewspaper ? 35 : isCover ? 60 : 380);
-  const featY = page.featureImageY ?? (isNewspaper ? 220 : 110);
+  const featY = isNewspaper ? Math.max(250, page.featureImageY ?? 250) : page.featureImageY ?? 110;
   const featW = page.featureImageWidth ?? (isNewspaper ? 250 : isCover ? 475 : 180);
   const featH = page.featureImageHeight ?? (isNewspaper ? 130 : isCover ? 440 : 220);
 
@@ -417,16 +428,17 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           {/* ================= COVER PAGE ================= */}
           {isNewspaper ? (
             <div className="flex-1 min-h-0 flex flex-col bg-white text-black px-2">
-              <div className={`flex-1 min-h-0 grid gap-5 pt-3 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <div className={`flex-1 min-h-0 grid gap-5 pt-5 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 {([
-                  { title: page.title, color: page.titleColor || '#a21c70', content: page.content },
-                  { title: page.section2Title, color: page.section2TitleColor || '#203889', content: page.section2Content },
+                  { title: page.title, color: page.titleColor || '#a21c70', subtitle: page.subtitle, subtitleColor: page.subtitleColor, subtitleAlign: page.subtitleAlign, subtitleFree: isSubtitleFree, content: page.content },
+                  { title: page.section2Title, color: page.section2TitleColor || '#203889', subtitle: page.section2Subtitle, subtitleColor: page.section2SubtitleColor, subtitleAlign: page.section2SubtitleAlign, subtitleFree: isSec2SubtitleFree, content: page.section2Content },
                 ] as const).slice(0, page.isSplitPage ? 2 : 1).map((story, index) => (
                   <div key={index} className="min-w-0 flex flex-col overflow-hidden">
-                    <div className="h-[86px] flex items-start justify-center overflow-hidden">
+                    <div className="min-h-[94px] flex flex-col items-center justify-start gap-2 pb-3 shrink-0">
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
+                      {renderSubtitle(story.subtitle, story.subtitleColor, story.subtitleAlign, 'sm', story.subtitleFree)}
                     </div>
-                    <NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} />
+                    <NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(250, page.section2ImageY ?? 250), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} />
                   </div>
                 ))}
               </div>
@@ -805,7 +817,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             <DraggableResizableBox
               id="section2_image_box"
               x={page.section2ImageX ?? 310}
-              y={page.section2ImageY ?? 220}
+              y={Math.max(250, page.section2ImageY ?? 250)}
               width={page.section2ImageWidth ?? 250}
               height={page.section2ImageHeight ?? 130}
               scale={scale}

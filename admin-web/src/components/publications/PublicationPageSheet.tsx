@@ -76,7 +76,8 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
   const [overflows, setOverflows] = useState(false);
   const [bodyTop, setBodyTop] = useState(240);
   const spacerTop = image ? Math.max(0, image.y + 8 - bodyTop - 18) : 0;
-  const spacerWidth = image ? (image.width >= columnWidth * 0.65 ? '100%' : Math.min(columnWidth - 12, image.width + 16)) : 0;
+  const wideImage = Boolean(image && image.width >= columnWidth * 0.65);
+  const spacerWidth = image ? Math.min(columnWidth - 12, image.width + 16) : 0;
 
   useLayoutEffect(() => {
     const element = containerRef.current;
@@ -103,7 +104,9 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
 
   return <div className="h-full min-h-0 relative">
     <div ref={containerRef} className="pub-matter-text pub-newspaper-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
-      {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: spacerWidth === '100%' ? `inset(${spacerTop}px 0 0 0)` : `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />}
+      {image && image.y + image.height > 230 && image.y < 650 && (wideImage
+        ? <div aria-hidden="true" style={{ height: Math.max(0, image.y + 8 - bodyTop) + image.height + 18 }} />
+        : <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />)}
       {renderContent(content)}
     </div>
     {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
@@ -146,7 +149,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
 
   // Feature Image Coordinates (defaults if not yet set)
   const featX = page.featureImageX ?? (isNewspaper ? 35 : isCover ? 60 : 380);
-  const featY = isNewspaper ? Math.max(250, page.featureImageY ?? 250) : page.featureImageY ?? 110;
+  const featY = isNewspaper ? Math.max(275, page.featureImageY ?? 275) : page.featureImageY ?? 110;
   const featW = page.featureImageWidth ?? (isNewspaper ? 250 : isCover ? 475 : 180);
   const featH = page.featureImageHeight ?? (isNewspaper ? 130 : isCover ? 440 : 220);
 
@@ -438,7 +441,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
                       {renderSubtitle(story.subtitle, story.subtitleColor, story.subtitleAlign, 'sm', story.subtitleFree)}
                     </div>
-                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(250, page.section2ImageY ?? 250), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
+                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: Math.max(275, page.section2ImageY ?? 275), width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
                   </React.Fragment>
                 ))}
               </div>
@@ -817,7 +820,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             <DraggableResizableBox
               id="section2_image_box"
               x={page.section2ImageX ?? 310}
-              y={Math.max(250, page.section2ImageY ?? 250)}
+              y={Math.max(275, page.section2ImageY ?? 275)}
               width={page.section2ImageWidth ?? 250}
               height={page.section2ImageHeight ?? 130}
               scale={scale}

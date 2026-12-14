@@ -66,6 +66,9 @@ const stripHtml = (html?: string) => {
   return html.replace(/<[^>]+>/g, '').trim();
 };
 
+const STORY_WORD_PATTERN = /[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\u200C\u200D]*(?:['’][\p{L}\p{M}\p{N}\u200C\u200D]+)*/gu;
+const storyWordCount = (html?: string) => stripHtml(html).match(STORY_WORD_PATTERN)?.length ?? 0;
+
 const todayForDateInput = () => {
   const today = new Date();
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -600,6 +603,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         monthFolder: details?.folder || activePublication.monthFolder || allMonthFolders[0],
         title: details?.title || activePublication.title,
         newsDate: details?.date || activePublication.newsDate,
+        pages: activePublication.pages.map((page) => ({ ...page, layoutPreset: 'monthly-news' as const })),
       } : {}),
       updatedAt: Date.now(),
     };
@@ -721,6 +725,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
     // A new page keeps the content of existing pages intact.
     // Comprehensive format inheritance: Ensure target page matches activePage EXACTLY
     const formatProps: Partial<PublicationPage> = {
+      layoutPreset: isMonthly ? 'monthly-news' : activePage.layoutPreset,
       type: 'inner',
       title: activePage.title,
       titleColor: activePage.titleColor,
@@ -911,6 +916,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       id: `p_page_${Date.now()}_${newPageNum}`,
       pageNumber: newPageNum,
       type: 'inner',
+      layoutPreset: isMonthly ? 'monthly-news' : undefined,
       title: `Page ${newPageNum}`,
       content: `Enter text, verses, or article content for page ${newPageNum}.\n\n❖ ❖ ❖ ❖ ❖ ❖ ❖ ❖ ❖ ❖ ❖ ❖\n\nAdd advertisements or illustrations as needed.`,
       fontSize: 14.5,
@@ -1002,13 +1008,25 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const pageId = activePage?.id;
+    let previewUrl = '';
+
+    const updateUploadedPage = (updater: (page: PublicationPage) => PublicationPage) => {
+      if (!pageId) return;
+      setActivePublication((prev) => prev ? {
+        ...prev,
+        pages: prev.pages.map((page) => page.id === pageId ? updater(page) : page),
+        updatedAt: Date.now(),
+      } : null);
+    };
 
     // 1. Instant local preview
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64 = event.target?.result as string;
+      previewUrl = base64;
       if (target === 'feature') {
-        updateActivePage((prev) => ({
+        updateUploadedPage((prev) => ({
           ...prev,
           featureImageUrl: base64,
           featureImagePosition: 'free',
@@ -1018,26 +1036,24 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           featureImageHeight: prev.featureImageHeight ?? (prev.layoutPreset === 'monthly-news' ? 130 : prev.type === 'cover' ? 440 : 220),
         }));
       } else if (target === 'section2') {
-        updateActivePage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 220, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
+        updateUploadedPage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 220, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
       } else if (target === 'ad') {
-        updateActivePage((prev) => ({
+        updateUploadedPage((prev) => ({
           ...prev,
           ad: { type: 'image', imageUrl: base64, name: file.name, fit: 'fill' },
         }));
       } else if (target === 'logo') {
         if (activePublication) {
-          setActivePublication({
-            ...activePublication,
+          setActivePublication((prev) => prev ? {
+            ...prev,
             masterHeader: {
-              ...activePublication.masterHeader,
+              ...prev.masterHeader,
               centerLogoUrl: base64,
             },
-          });
+          } : null);
         }
       }
     };
-    reader.readAsDataURL(file);
-
     // 2. Background cloud upload
     setSaveStatus('Uploading image to cloud...');
     const folder =
@@ -1047,17 +1063,18 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         ? 'education-news/publications/ads'
         : 'education-news/publications/features';
 
-    uploadImage(file, folder)
+    reader.addEventListener('loadend', () => {
+    void uploadImage(file, folder)
       .then((cloudUrl) => {
         if (target === 'feature') {
-          updateActivePage((prev) => ({ ...prev, featureImageUrl: cloudUrl }));
+          updateUploadedPage((prev) => prev.featureImageUrl === previewUrl ? { ...prev, featureImageUrl: cloudUrl } : prev);
         } else if (target === 'section2') {
-          updateActivePage((prev) => ({ ...prev, section2ImageUrl: cloudUrl }));
+          updateUploadedPage((prev) => prev.section2ImageUrl === previewUrl ? { ...prev, section2ImageUrl: cloudUrl } : prev);
         } else if (target === 'ad') {
-          updateActivePage((prev) => ({
+          updateUploadedPage((prev) => prev.ad.imageUrl === previewUrl ? {
             ...prev,
             ad: { ...prev.ad, imageUrl: cloudUrl },
-          }));
+          } : prev);
         } else if (target === 'logo') {
           setActivePublication((prev) =>
             prev
@@ -1065,7 +1082,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                   ...prev,
                   masterHeader: {
                     ...prev.masterHeader,
-                    centerLogoUrl: cloudUrl,
+                  centerLogoUrl: prev.masterHeader.centerLogoUrl === previewUrl ? cloudUrl : prev.masterHeader.centerLogoUrl,
                   },
                 }
               : null
@@ -1079,6 +1096,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         setSaveStatus('💾 Image saved locally on device');
         setTimeout(() => setSaveStatus(''), 2500);
       });
+    }, { once: true });
+    reader.readAsDataURL(file);
   };
 
   // Extra Freeform Canvas Ad Image
@@ -1970,6 +1989,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                       >
                         <PublicationPageSheet
                           page={page}
+                          newspaperLayout={isMonthly}
                           masterHeader={activePublication.masterHeader}
                           totalPages={activePublication.pages.length}
                           settings={publicationSettings}
@@ -2157,8 +2177,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                 </span>
               </div>
 
-              <div className="pub-thumb-preview-mini">
-                <div className="pub-mini-header" />
+              <div className={`pub-thumb-preview-mini ${isMonthly ? '!bg-white' : ''}`}>
+                <div className="pub-mini-header" style={isMonthly ? { background: 'url(/logoBanner.jpeg) center / cover' } : undefined} />
                 {p.isSplitPage ? (
                   p.splitDirection === 'vertical' ? (
                     <>
@@ -2317,6 +2337,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
             <PublicationPageSheet
               id="pub-live-sheet"
               page={activePage}
+              newspaperLayout={isMonthly}
               masterHeader={activePublication.masterHeader}
               totalPages={activePublication.pages.length}
               settings={publicationSettings}
@@ -2932,8 +2953,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
                       {/* Story 1 Content */}
                       <div className="pub-control-group">
-                        <label>Story 1 Content</label>
-                        {activePage.layoutPreset === 'monthly-news' && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 1 photo<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'feature')} /></label>}
+                        <label>Story 1 Content{isMonthly && ` (${storyWordCount(activePage.content)}/150 words)`}</label>
+                        {isMonthly && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 1 photo — drag and resize on page<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'feature')} /></label>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
                             <button
@@ -2952,7 +2973,9 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           ))}
                         </div>
                         <RichTextEditor
+                          key={`${activePage.id}-story-1-content`}
                           value={activePage.content}
+                          maxWords={isMonthly ? Math.max(150, storyWordCount(activePage.content)) : undefined}
                           onChange={(content) =>
                             updateActivePage((prev) => ({ ...prev, content }))
                           }
@@ -3222,8 +3245,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
 
                       {/* Story 2 Content */}
                       <div className="pub-control-group">
-                        <label>Story 2 Content</label>
-                        {activePage.layoutPreset === 'monthly-news' && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 2 photo<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'section2')} /></label>}
+                        <label>Story 2 Content{isMonthly && ` (${storyWordCount(activePage.section2Content)}/150 words)`}</label>
+                        {isMonthly && <div className="mb-2"><label className="block text-xs font-semibold text-stone-700">Story 2 photo — drag and resize on page<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'section2')} /></label>{activePage.section2ImageUrl && <button type="button" className="text-xs text-red-700 mt-1" onClick={() => updateActivePage((prev) => ({ ...prev, section2ImageUrl: undefined }))}>Remove Story 2 photo</button>}</div>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
                             <button
@@ -3242,7 +3265,9 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                           ))}
                         </div>
                         <RichTextEditor
+                          key={`${activePage.id}-story-2-content`}
                           value={activePage.section2Content || ''}
+                          maxWords={isMonthly ? Math.max(150, storyWordCount(activePage.section2Content)) : undefined}
                           onChange={(section2Content) =>
                             updateActivePage((prev) => ({ ...prev, section2Content }))
                           }
@@ -3544,6 +3569,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                       </div>
                       <RichTextEditor
                         value={activePage.content}
+                        maxWords={isMonthly ? Math.max(320, storyWordCount(activePage.content)) : undefined}
                         onChange={(content) =>
                           updateActivePage((prev) => ({ ...prev, content }))
                         }
@@ -4473,6 +4499,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           <PublicationPageSheet
             id="pub-export-offscreen-sheet"
             page={printRenderPage}
+            newspaperLayout={isMonthly}
             masterHeader={activePublication.masterHeader}
             totalPages={activePublication.pages.length}
             settings={publicationSettings}

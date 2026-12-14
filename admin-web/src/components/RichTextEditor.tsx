@@ -62,6 +62,8 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const lastAcceptedHtml = useRef(value);
   const maxWordsRef = useRef(maxWords);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] }, link: false, underline: false }),
@@ -89,7 +91,7 @@ export function RichTextEditor({
         return;
       }
       lastAcceptedHtml.current = nextHtml;
-      onChange(nextHtml);
+      onChangeRef.current(nextHtml);
     },
   });
 

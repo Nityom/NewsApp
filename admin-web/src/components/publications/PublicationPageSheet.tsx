@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { PageAd, PublicationMasterHeader, PublicationPage } from '../../types/publication';
 import { toEditorHtml } from '../../lib/richTextFormat';
 import { DraggableResizableBox } from './DraggableResizableBox';
 
 interface PublicationPageSheetProps {
   page: PublicationPage;
+  newspaperLayout?: boolean;
   masterHeader: PublicationMasterHeader;
   totalPages?: number;
   settings?: {
@@ -63,8 +64,44 @@ const formatMarathiDate = (dateStr?: string): string => {
   return result;
 };
 
+function NewspaperStoryText({ content, renderContent, interactive }: {
+  content?: string;
+  renderContent: (value?: string) => React.ReactNode;
+  interactive: boolean;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const fit = () => {
+      let size = 11.5;
+      element.style.fontSize = `${size}px`;
+      while (element.scrollHeight > element.clientHeight + 2 && size > 9) {
+        size -= 0.5;
+        element.style.fontSize = `${size}px`;
+      }
+      setOverflows(element.scrollHeight > element.clientHeight + 2);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    void document.fonts.ready.then(fit);
+    return () => observer.disconnect();
+  }, [content]);
+
+  return <div className="flex-1 min-h-0 relative">
+    <div ref={containerRef} className="pub-matter-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
+      {renderContent(content)}
+    </div>
+    {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
+  </div>;
+}
+
 export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   page,
+  newspaperLayout = false,
   masterHeader,
   totalPages,
   settings,
@@ -76,8 +113,9 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   onDeleteElement,
   id,
 }) => {
-  const isCover = page.type === 'cover';
-  const isFrontPage = page.pageNumber === 1 || isCover || page.layoutPreset === 'monthly-news';
+  const isNewspaper = newspaperLayout || page.layoutPreset === 'monthly-news';
+  const isCover = page.type === 'cover' && !isNewspaper;
+  const isFrontPage = page.pageNumber === 1 || isCover || isNewspaper;
   const hasAd = page.ad && page.ad.type !== 'none';
 
   // Resolved values connected to global settings
@@ -96,10 +134,10 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
       : rawPubName;
 
   // Feature Image Coordinates (defaults if not yet set)
-  const featX = page.featureImageX ?? (page.layoutPreset === 'monthly-news' ? 35 : isCover ? 60 : 380);
-  const featY = page.featureImageY ?? (page.layoutPreset === 'monthly-news' ? 220 : 110);
-  const featW = page.featureImageWidth ?? (page.layoutPreset === 'monthly-news' ? 250 : isCover ? 475 : 180);
-  const featH = page.featureImageHeight ?? (page.layoutPreset === 'monthly-news' ? 130 : isCover ? 440 : 220);
+  const featX = page.featureImageX ?? (isNewspaper ? 35 : isCover ? 60 : 380);
+  const featY = page.featureImageY ?? (isNewspaper ? 220 : 110);
+  const featW = page.featureImageWidth ?? (isNewspaper ? 250 : isCover ? 475 : 180);
+  const featH = page.featureImageHeight ?? (isNewspaper ? 130 : isCover ? 440 : 220);
 
   // Main Ad Coordinates (defaults if not yet set)
   const adX = page.adX ?? 14;
@@ -108,7 +146,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   const adH = page.adHeight ?? 180;
 
   const isAdFree = page.adMode === 'free';
-  const isFeatureFree = page.layoutPreset === 'monthly-news' || page.featureImagePosition === 'free' || page.featureImageX !== undefined || !page.featureImagePosition;
+  const isFeatureFree = isNewspaper || page.featureImagePosition === 'free' || page.featureImageX !== undefined || !page.featureImagePosition;
 
   // Reporter Name Coordinates (defaults if not yet set)
   const isSplitCol1 = page.isSplitPage && (page.splitDirection === 'horizontal' || !page.splitDirection);
@@ -328,9 +366,9 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
         if (interactive) onSelectElementId?.(null);
       }}
     >
-      <div className={`pub-sheet-paper w-full h-full relative overflow-hidden box-border p-2 ${page.layoutPreset === 'monthly-news' ? 'bg-white' : 'bg-[#fffdf5]'}`}>
+      <div className={`pub-sheet-paper w-full h-full relative overflow-hidden box-border p-2 ${isNewspaper ? 'bg-white' : 'bg-[#fffdf5]'}`}>
         {/* Double Decorative Print Border */}
-        {page.layoutPreset !== 'monthly-news' && page.decorativeBorder !== false && (
+        {!isNewspaper && page.decorativeBorder !== false && (
           <div className="pub-print-outer-border absolute inset-[6px] border-2 border-yellow-600 pointer-events-none z-[5] after:content-[''] after:absolute after:inset-[2px] after:border after:border-yellow-500" />
         )}
 
@@ -377,7 +415,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           )}
 
           {/* ================= COVER PAGE ================= */}
-          {page.layoutPreset === 'monthly-news' ? (
+          {isNewspaper ? (
             <div className="flex-1 min-h-0 flex flex-col bg-white text-black px-2">
               <div className={`flex-1 min-h-0 grid gap-5 pt-3 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 {([
@@ -388,9 +426,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                     <div className="h-[86px] flex items-start justify-center overflow-hidden">
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
                     </div>
-                    <div className="pub-matter-text font-serif text-[11.5px] leading-[1.42] text-justify overflow-hidden flex-1">
-                      {renderContentBody(story.content)}
-                    </div>
+                    <NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} />
                   </div>
                 ))}
               </div>
@@ -765,7 +801,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             </DraggableResizableBox>
           )}
 
-          {page.layoutPreset === 'monthly-news' && page.isSplitPage && page.section2ImageUrl && (
+          {isNewspaper && page.isSplitPage && page.section2ImageUrl && (
             <DraggableResizableBox
               id="section2_image_box"
               x={page.section2ImageX ?? 310}

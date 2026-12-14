@@ -58,6 +58,7 @@ export interface PublicationPage {
 
   // Two-section / split page support (divide page into 2 stories with 2 headings and 2 contents)
   isSplitPage?: boolean;
+  layoutPreset?: 'monthly-news';
   splitDirection?: 'horizontal' | 'vertical'; // 'horizontal' = side-by-side (2 columns), 'vertical' = top-and-bottom (2 rows)
   section2Title?: string;
   section2TitleColor?: string;
@@ -72,6 +73,7 @@ export interface PublicationPage {
   section2SubtitleHeight?: number;
   section2SubtitleSize?: number;
   section2Content?: string;
+  section2ImageUrl?: string;
   section2ReporterName?: string;
   section2ReporterMode?: 'free' | 'bottom';
   section2ReporterNameSize?: number;

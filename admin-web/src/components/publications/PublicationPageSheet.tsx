@@ -328,9 +328,9 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
         if (interactive) onSelectElementId?.(null);
       }}
     >
-      <div className="pub-sheet-paper w-full h-full relative overflow-hidden bg-[#fffdf5] box-border p-2">
+      <div className={`pub-sheet-paper w-full h-full relative overflow-hidden box-border p-2 ${page.layoutPreset === 'monthly-news' ? 'bg-white' : 'bg-[#fffdf5]'}`}>
         {/* Double Decorative Print Border */}
-        {page.decorativeBorder !== false && (
+        {page.layoutPreset !== 'monthly-news' && page.decorativeBorder !== false && (
           <div className="pub-print-outer-border absolute inset-[6px] border-2 border-yellow-600 pointer-events-none z-[5] after:content-[''] after:absolute after:inset-[2px] after:border after:border-yellow-500" />
         )}
 
@@ -377,7 +377,37 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           )}
 
           {/* ================= COVER PAGE ================= */}
-          {isCover ? (
+          {page.layoutPreset === 'monthly-news' ? (
+            <div className="flex-1 min-h-0 flex flex-col bg-white text-black px-2">
+              <div className="flex-1 min-h-0 grid grid-cols-2 gap-5 pt-3 pb-2 overflow-hidden">
+                {([
+                  { title: page.title, color: page.titleColor || '#a21c70', image: page.featureImageUrl, content: page.content },
+                  { title: page.section2Title, color: page.section2TitleColor || '#203889', image: page.section2ImageUrl, content: page.section2Content },
+                ] as const).map((story, index) => (
+                  <div key={index} className="min-w-0 flex flex-col overflow-hidden">
+                    <div className="h-[86px] flex items-start justify-center overflow-hidden">
+                      <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
+                    </div>
+                    <div className="h-[122px] mb-2 bg-stone-100 overflow-hidden flex items-center justify-center">
+                      {story.image ? <img src={story.image} alt={`Story ${index + 1}`} className="w-full h-full object-cover" crossOrigin="anonymous" /> : <span className="text-stone-400 text-xs">Story {index + 1} photo</span>}
+                    </div>
+                    <div className="pub-matter-text font-serif text-[11.5px] leading-[1.42] text-justify overflow-hidden flex-1">
+                      {renderContentBody(story.content)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t-2 border-stone-800 pt-2 pb-2 shrink-0">
+                <div className="h-[172px] border border-stone-200 flex items-center justify-center overflow-hidden">
+                  {hasAd ? <AdSlotRenderer ad={page.ad} interactive={interactive} /> : <span className="text-stone-400 text-xs">Advertisement image</span>}
+                </div>
+              </div>
+              <div className="border-t-2 border-stone-800 text-center py-2 shrink-0">
+                <div className="text-[8px] tracking-[0.22em] font-semibold">NEWS REPORTER</div>
+                <div className="text-[11px] font-bold">{page.reporterName || displayPubName}</div>
+              </div>
+            </div>
+          ) : isCover ? (
             <div className="pub-cover-layout flex flex-col h-full bg-gradient-to-b from-yellow-200 via-amber-50 to-white box-border">
               <div className="flex-1 flex flex-col px-2 pt-2 min-h-0 overflow-hidden">
                 {/* Cover Fixed Background Art (if not free dragging) */}
@@ -706,7 +736,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
               ======================================================== */}
 
           {/* 1. Feature / Deity Image (Free Draggable & Resizable) */}
-          {page.featureImageUrl && isFeatureFree && (
+          {page.layoutPreset !== 'monthly-news' && page.featureImageUrl && isFeatureFree && (
             <DraggableResizableBox
               id="feature_image_box"
               x={featX}

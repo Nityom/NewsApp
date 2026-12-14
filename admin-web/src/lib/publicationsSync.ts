@@ -14,6 +14,7 @@ export function publicationHasLocalImages(pub: Publication): boolean {
 
   for (const page of pub.pages) {
     if (isLocalOrBase64Image(page.featureImageUrl)) return true;
+    if (isLocalOrBase64Image(page.section2ImageUrl)) return true;
     if (isLocalOrBase64Image(page.ad?.imageUrl)) return true;
     if (page.canvasElements?.some((elem) => isLocalOrBase64Image(elem.imageUrl))) return true;
   }
@@ -88,6 +89,15 @@ export async function uploadPublicationImages(
     }
 
     // Ad banner image
+    if (isLocalOrBase64Image(page.section2ImageUrl)) {
+      const url = await uploadImage(page.section2ImageUrl!, 'education-news/publications/features');
+      if (url && url !== page.section2ImageUrl) {
+        page.section2ImageUrl = url;
+        uploadedCount++;
+      }
+    }
+
+    // Ad banner image
     if (isLocalOrBase64Image(page.ad?.imageUrl)) {
       try {
         onProgress?.(`Uploading Page ${pageIdx + 1} ad banner for "${clone.title}"...`);
@@ -142,6 +152,9 @@ function sanitizeForConvex(pub: Publication): Publication {
   for (const page of clone.pages) {
     if (page.featureImageUrl?.startsWith('data:image/') && page.featureImageUrl.length > 150000) {
       page.featureImageUrl = '';
+    }
+    if (page.section2ImageUrl?.startsWith('data:image/') && page.section2ImageUrl.length > 150000) {
+      page.section2ImageUrl = '';
     }
     if (page.ad?.imageUrl?.startsWith('data:image/') && page.ad.imageUrl.length > 150000) {
       page.ad.imageUrl = '';

@@ -491,16 +491,22 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         {
           id: `p_cover_${Date.now()}`,
           pageNumber: 1,
-          type: 'cover',
-          title: isMonthly ? 'मासिक पुरवणी' : 'Special Edition',
-          subtitle: isMonthly ? activeFolder : 'Cover Page',
+          type: isMonthly ? 'inner' : 'cover',
+          layoutPreset: isMonthly ? 'monthly-news' : undefined,
+          isSplitPage: isMonthly,
+          splitDirection: isMonthly ? 'horizontal' : undefined,
+          title: isMonthly ? 'पहिली बातमी' : 'Special Edition',
+          titleColor: isMonthly ? '#a21c70' : undefined,
+          section2Title: isMonthly ? 'दुसरी बातमी' : undefined,
+          section2TitleColor: isMonthly ? '#203889' : undefined,
+          subtitle: isMonthly ? '' : 'Cover Page',
           greetingText: '',
           content: '',
-          fontSize: 16,
-          lineHeight: 1.6,
-          textAlign: 'center',
+          fontSize: isMonthly ? 12 : 16,
+          lineHeight: isMonthly ? 1.45 : 1.6,
+          textAlign: isMonthly ? 'justify' : 'center',
           featureImagePosition: 'hero',
-          decorativeBorder: true,
+          decorativeBorder: !isMonthly,
           ad: { type: 'none' },
         },
         {
@@ -518,6 +524,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         },
       ],
     };
+
+    if (isMonthly) newPub.pages = newPub.pages.slice(0, 1);
 
     await savePublication(newPub);
     await loadPublications();
@@ -987,7 +995,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   // Image Upload Handlers
   const handleFileUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
-    target: 'feature' | 'ad' | 'logo'
+    target: 'feature' | 'section2' | 'ad' | 'logo'
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1000,12 +1008,14 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         updateActivePage((prev) => ({
           ...prev,
           featureImageUrl: base64,
-          featureImagePosition: 'free',
+          featureImagePosition: prev.layoutPreset === 'monthly-news' ? 'center' : 'free',
           featureImageX: prev.featureImageX ?? (prev.type === 'cover' ? 60 : 380),
           featureImageY: prev.featureImageY ?? (prev.type === 'cover' ? 110 : 110),
           featureImageWidth: prev.featureImageWidth ?? (prev.type === 'cover' ? 475 : 180),
           featureImageHeight: prev.featureImageHeight ?? (prev.type === 'cover' ? 440 : 220),
         }));
+      } else if (target === 'section2') {
+        updateActivePage((prev) => ({ ...prev, section2ImageUrl: base64 }));
       } else if (target === 'ad') {
         updateActivePage((prev) => ({
           ...prev,
@@ -1038,6 +1048,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
       .then((cloudUrl) => {
         if (target === 'feature') {
           updateActivePage((prev) => ({ ...prev, featureImageUrl: cloudUrl }));
+        } else if (target === 'section2') {
+          updateActivePage((prev) => ({ ...prev, section2ImageUrl: cloudUrl }));
         } else if (target === 'ad') {
           updateActivePage((prev) => ({
             ...prev,
@@ -2569,6 +2581,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                 )}
                 <div className="pub-control-group">
                   <label>Page Type</label>
+                  {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mb-2" onClick={() => updateActivePage((prev) => ({ ...prev, layoutPreset: prev.layoutPreset === 'monthly-news' ? undefined : 'monthly-news', type: 'inner', isSplitPage: true, splitDirection: 'horizontal', decorativeBorder: false, fontSize: 12, lineHeight: 1.45, textAlign: 'justify' }))}>{activePage.layoutPreset === 'monthly-news' ? 'Use standard page layout' : 'Use newspaper page layout'}</button>}
                   <select
                     className="pub-select"
                     value={activePage.type}
@@ -2914,6 +2927,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                       {/* Story 1 Content */}
                       <div className="pub-control-group">
                         <label>Story 1 Content</label>
+                        {activePage.layoutPreset === 'monthly-news' && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 1 photo<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'feature')} /></label>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
                             <button
@@ -3203,6 +3217,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                       {/* Story 2 Content */}
                       <div className="pub-control-group">
                         <label>Story 2 Content</label>
+                        {activePage.layoutPreset === 'monthly-news' && <label className="block text-xs font-semibold text-stone-700 mb-2">Story 2 photo<input type="file" accept="image/*" className="block mt-1" onChange={(event) => handleFileUpload(event, 'section2')} /></label>}
                         <div className="pub-symbols-bar">
                           {['॥', '।।', '!', '❖', '✿', '★', 'ॐ'].map((sym) => (
                             <button

@@ -11,6 +11,7 @@ const calendarConvex = new ConvexHttpClient(
 );
 const imageUploadCache = new Map<string, Promise<string>>();
 const syncQueues = new Map<string, Promise<CalendarProject>>();
+const MAX_IMAGE_BYTES = 9 * 1024 * 1024;
 
 async function authenticateCalendarAdmin(): Promise<void> {
   const user = auth.currentUser;
@@ -18,12 +19,43 @@ async function authenticateCalendarAdmin(): Promise<void> {
   calendarConvex.setAuth(await user.getIdToken());
 }
 
+async function prepareCalendarImage(url: string): Promise<Blob | string> {
+  if (!url.startsWith('data:image/') && !url.startsWith('blob:')) return url;
+
+  const source = await (await fetch(url)).blob();
+  if (source.size <= MAX_IMAGE_BYTES) return source;
+
+  const bitmap = await createImageBitmap(source);
+  try {
+    let scale = Math.min(1, 3200 / Math.max(bitmap.width, bitmap.height));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Could not prepare the calendar image for upload.');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      const compressed = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', Math.max(0.55, 0.86 - attempt * 0.08))
+      );
+      if (compressed && compressed.size <= MAX_IMAGE_BYTES) return compressed;
+      scale *= 0.75;
+    }
+    throw new Error('Calendar image is too large even after compression.');
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function getHostedImage(url: string, folder: string): Promise<string> {
   if (!isLocalOrBase64Image(url)) return url;
 
   let uploaded = imageUploadCache.get(url);
   if (!uploaded) {
-    uploaded = uploadImage(url, folder);
+    uploaded = prepareCalendarImage(url).then((image) => uploadImage(image, folder));
     imageUploadCache.set(url, uploaded);
   }
 

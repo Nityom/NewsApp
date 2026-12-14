@@ -80,8 +80,7 @@ export async function savePublication(pub: Publication): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PUBLICATIONS, 'readwrite');
     const store = tx.objectStore(STORE_PUBLICATIONS);
-    const updated = { ...pub, updatedAt: Date.now() };
-    const request = store.put(updated);
+    const request = store.put(pub);
 
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);

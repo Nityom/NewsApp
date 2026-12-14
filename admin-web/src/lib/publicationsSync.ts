@@ -177,13 +177,9 @@ export async function syncPublicationToCloud(
   }
 
   // 4. Upsert to Convex cloud database
-  try {
-    onProgress?.(`Syncing "${resolvedPub.title}" to Convex cloud...`);
-    const convexPayload = sanitizeForConvex(resolvedPub);
-    await convex.mutation(api.publications.upsert, { publication: convexPayload });
-  } catch (err) {
-    console.warn('Convex publication upsert offline or failed, local copy preserved:', err);
-  }
+  onProgress?.(`Syncing "${resolvedPub.title}" to Convex cloud...`);
+  const convexPayload = sanitizeForConvex(resolvedPub);
+  await convex.mutation(api.publications.upsert, { publication: convexPayload });
 
   return resolvedPub;
 }

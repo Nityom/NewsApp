@@ -569,15 +569,16 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
   const handleSaveActivePub = async () => {
     if (!activePublication) return;
     setSaveStatus('Saving to device...');
+    const publicationToSave = { ...activePublication, updatedAt: Date.now() };
     try {
-      await savePublication(activePublication);
+      await savePublication(publicationToSave);
       setSaveStatus('Syncing to Cloud (Convex & Cloudinary)...');
-      const syncedPub = await syncPublicationToCloud(activePublication, (msg) => setSaveStatus(msg));
+      const syncedPub = await syncPublicationToCloud(publicationToSave, (msg) => setSaveStatus(msg));
       setActivePublication(syncedPub);
       setSaveStatus('☁️ Saved & Synced to Cloud!');
     } catch (err: any) {
       console.warn('Cloud sync error, local copy saved:', err);
-      setSaveStatus('💾 Saved locally on device');
+      setSaveStatus(`⚠️ Cloud sync failed; saved locally: ${err?.message || 'Unknown error'}`);
     }
     await loadPublications(false);
     setTimeout(() => setSaveStatus(''), 3000);

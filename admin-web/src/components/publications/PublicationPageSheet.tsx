@@ -18,7 +18,7 @@ interface PublicationPageSheetProps {
   selectedElementId?: string | null;
   onSelectElementId?: (id: string | null) => void;
   onUpdateElement?: (
-    type: 'feature_image' | 'main_ad' | 'canvas_element' | 'reporter_name' | 'section2_reporter_name' | 'subtitle' | 'section2_subtitle',
+    type: 'feature_image' | 'section2_image' | 'main_ad' | 'canvas_element' | 'reporter_name' | 'section2_reporter_name' | 'subtitle' | 'section2_subtitle',
     coords: { x: number; y: number; width: number; height: number },
     elementId?: string
   ) => void;
@@ -77,7 +77,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   id,
 }) => {
   const isCover = page.type === 'cover';
-  const isFrontPage = page.pageNumber === 1 || isCover;
+  const isFrontPage = page.pageNumber === 1 || isCover || page.layoutPreset === 'monthly-news';
   const hasAd = page.ad && page.ad.type !== 'none';
 
   // Resolved values connected to global settings
@@ -96,10 +96,10 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
       : rawPubName;
 
   // Feature Image Coordinates (defaults if not yet set)
-  const featX = page.featureImageX ?? (isCover ? 60 : 380);
-  const featY = page.featureImageY ?? (isCover ? 110 : 110);
-  const featW = page.featureImageWidth ?? (isCover ? 475 : 180);
-  const featH = page.featureImageHeight ?? (isCover ? 440 : 220);
+  const featX = page.featureImageX ?? (page.layoutPreset === 'monthly-news' ? 35 : isCover ? 60 : 380);
+  const featY = page.featureImageY ?? (page.layoutPreset === 'monthly-news' ? 220 : 110);
+  const featW = page.featureImageWidth ?? (page.layoutPreset === 'monthly-news' ? 250 : isCover ? 475 : 180);
+  const featH = page.featureImageHeight ?? (page.layoutPreset === 'monthly-news' ? 130 : isCover ? 440 : 220);
 
   // Main Ad Coordinates (defaults if not yet set)
   const adX = page.adX ?? 14;
@@ -108,7 +108,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   const adH = page.adHeight ?? 180;
 
   const isAdFree = page.adMode === 'free';
-  const isFeatureFree = page.featureImagePosition === 'free' || page.featureImageX !== undefined || !page.featureImagePosition;
+  const isFeatureFree = page.layoutPreset === 'monthly-news' || page.featureImagePosition === 'free' || page.featureImageX !== undefined || !page.featureImagePosition;
 
   // Reporter Name Coordinates (defaults if not yet set)
   const isSplitCol1 = page.isSplitPage && (page.splitDirection === 'horizontal' || !page.splitDirection);
@@ -379,17 +379,14 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           {/* ================= COVER PAGE ================= */}
           {page.layoutPreset === 'monthly-news' ? (
             <div className="flex-1 min-h-0 flex flex-col bg-white text-black px-2">
-              <div className="flex-1 min-h-0 grid grid-cols-2 gap-5 pt-3 pb-2 overflow-hidden">
+              <div className={`flex-1 min-h-0 grid gap-5 pt-3 pb-2 overflow-hidden ${page.isSplitPage ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 {([
-                  { title: page.title, color: page.titleColor || '#a21c70', image: page.featureImageUrl, content: page.content },
-                  { title: page.section2Title, color: page.section2TitleColor || '#203889', image: page.section2ImageUrl, content: page.section2Content },
-                ] as const).map((story, index) => (
+                  { title: page.title, color: page.titleColor || '#a21c70', content: page.content },
+                  { title: page.section2Title, color: page.section2TitleColor || '#203889', content: page.section2Content },
+                ] as const).slice(0, page.isSplitPage ? 2 : 1).map((story, index) => (
                   <div key={index} className="min-w-0 flex flex-col overflow-hidden">
                     <div className="h-[86px] flex items-start justify-center overflow-hidden">
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
-                    </div>
-                    <div className="h-[122px] mb-2 bg-stone-100 overflow-hidden flex items-center justify-center">
-                      {story.image ? <img src={story.image} alt={`Story ${index + 1}`} className="w-full h-full object-cover" crossOrigin="anonymous" /> : <span className="text-stone-400 text-xs">Story {index + 1} photo</span>}
                     </div>
                     <div className="pub-matter-text font-serif text-[11.5px] leading-[1.42] text-justify overflow-hidden flex-1">
                       {renderContentBody(story.content)}
@@ -736,7 +733,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
               ======================================================== */}
 
           {/* 1. Feature / Deity Image (Free Draggable & Resizable) */}
-          {page.layoutPreset !== 'monthly-news' && page.featureImageUrl && isFeatureFree && (
+          {page.featureImageUrl && isFeatureFree && (
             <DraggableResizableBox
               id="feature_image_box"
               x={featX}
@@ -765,6 +762,25 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                   </div>
                 )}
               </div>
+            </DraggableResizableBox>
+          )}
+
+          {page.layoutPreset === 'monthly-news' && page.isSplitPage && page.section2ImageUrl && (
+            <DraggableResizableBox
+              id="section2_image_box"
+              x={page.section2ImageX ?? 310}
+              y={page.section2ImageY ?? 220}
+              width={page.section2ImageWidth ?? 250}
+              height={page.section2ImageHeight ?? 130}
+              scale={scale}
+              interactive={interactive}
+              isSelected={selectedElementId === 'section2_image'}
+              label="Story 2 Photo"
+              onSelect={() => onSelectElementId?.('section2_image')}
+              onChange={(coords) => onUpdateElement?.('section2_image', coords)}
+              zIndex={20}
+            >
+              <img src={page.section2ImageUrl} alt="Story 2" className="w-full h-full object-cover select-none" draggable={false} crossOrigin={page.section2ImageUrl.startsWith('data:') ? undefined : 'anonymous'} />
             </DraggableResizableBox>
           )}
 

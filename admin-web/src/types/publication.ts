@@ -74,6 +74,10 @@ export interface PublicationPage {
   section2SubtitleSize?: number;
   section2Content?: string;
   section2ImageUrl?: string;
+  section2ImageX?: number;
+  section2ImageY?: number;
+  section2ImageWidth?: number;
+  section2ImageHeight?: number;
   section2ReporterName?: string;
   section2ReporterMode?: 'free' | 'bottom';
   section2ReporterNameSize?: number;

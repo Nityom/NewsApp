@@ -409,9 +409,12 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
             ...pub,
             pages: pub.pages.map((page) => {
               const cleanTitle = page.title.replace(/\s*\(Continued\)\s*$/g, '').trim();
-              return cleanTitle === page.title
+              const cleaned = cleanTitle === page.title
                 ? page
                 : { ...page, title: cleanTitle, subtitle: undefined };
+              return isMonthly && pub.publicationType === 'monthly'
+                ? { ...cleaned, layoutPreset: 'monthly-news' as const }
+                : cleaned;
             }),
           });
           setActivePageIndex(0);
@@ -493,8 +496,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
           pageNumber: 1,
           type: isMonthly ? 'inner' : 'cover',
           layoutPreset: isMonthly ? 'monthly-news' : undefined,
-          isSplitPage: isMonthly,
-          splitDirection: isMonthly ? 'horizontal' : undefined,
+          isSplitPage: false,
+          splitDirection: undefined,
           title: isMonthly ? 'पहिली बातमी' : 'Special Edition',
           titleColor: isMonthly ? '#a21c70' : undefined,
           section2Title: isMonthly ? 'दुसरी बातमी' : undefined,
@@ -1008,14 +1011,14 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
         updateActivePage((prev) => ({
           ...prev,
           featureImageUrl: base64,
-          featureImagePosition: prev.layoutPreset === 'monthly-news' ? 'center' : 'free',
-          featureImageX: prev.featureImageX ?? (prev.type === 'cover' ? 60 : 380),
-          featureImageY: prev.featureImageY ?? (prev.type === 'cover' ? 110 : 110),
-          featureImageWidth: prev.featureImageWidth ?? (prev.type === 'cover' ? 475 : 180),
-          featureImageHeight: prev.featureImageHeight ?? (prev.type === 'cover' ? 440 : 220),
+          featureImagePosition: 'free',
+          featureImageX: prev.featureImageX ?? (prev.layoutPreset === 'monthly-news' ? 35 : prev.type === 'cover' ? 60 : 380),
+          featureImageY: prev.featureImageY ?? (prev.layoutPreset === 'monthly-news' ? 220 : 110),
+          featureImageWidth: prev.featureImageWidth ?? (prev.layoutPreset === 'monthly-news' ? 250 : prev.type === 'cover' ? 475 : 180),
+          featureImageHeight: prev.featureImageHeight ?? (prev.layoutPreset === 'monthly-news' ? 130 : prev.type === 'cover' ? 440 : 220),
         }));
       } else if (target === 'section2') {
-        updateActivePage((prev) => ({ ...prev, section2ImageUrl: base64 }));
+        updateActivePage((prev) => ({ ...prev, section2ImageUrl: base64, section2ImageX: prev.section2ImageX ?? 310, section2ImageY: prev.section2ImageY ?? 220, section2ImageWidth: prev.section2ImageWidth ?? 250, section2ImageHeight: prev.section2ImageHeight ?? 130 }));
       } else if (target === 'ad') {
         updateActivePage((prev) => ({
           ...prev,
@@ -2324,6 +2327,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                 setSelectedElementId(id);
                 if (
                   id === 'feature_image' ||
+                  id === 'section2_image' ||
                   id === 'reporter_name' ||
                   id === 'section2_reporter_name' ||
                   id === 'subtitle' ||
@@ -2344,6 +2348,8 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                     featureImageWidth: coords.width,
                     featureImageHeight: coords.height,
                   }));
+                } else if (type === 'section2_image') {
+                  updateActivePage((prev) => ({ ...prev, section2ImageX: coords.x, section2ImageY: coords.y, section2ImageWidth: coords.width, section2ImageHeight: coords.height }));
                 } else if (type === 'main_ad') {
                   updateActivePage((prev) => ({
                     ...prev,
@@ -2581,7 +2587,7 @@ export function PublicationsPage({ mode = 'special' }: { mode?: 'special' | 'mon
                 )}
                 <div className="pub-control-group">
                   <label>Page Type</label>
-                  {isMonthly && <button type="button" className="pub-btn pub-btn-secondary mb-2" onClick={() => updateActivePage((prev) => ({ ...prev, layoutPreset: prev.layoutPreset === 'monthly-news' ? undefined : 'monthly-news', type: 'inner', isSplitPage: true, splitDirection: 'horizontal', decorativeBorder: false, fontSize: 12, lineHeight: 1.45, textAlign: 'justify' }))}>{activePage.layoutPreset === 'monthly-news' ? 'Use standard page layout' : 'Use newspaper page layout'}</button>}
+                  {isMonthly && <div className="text-xs text-stone-600 mb-2">Newspaper layout. Turn on “Divide Page in 2” below only when this page has two articles.</div>}
                   <select
                     className="pub-select"
                     value={activePage.type}

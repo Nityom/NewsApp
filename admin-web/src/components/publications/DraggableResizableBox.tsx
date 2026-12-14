@@ -22,6 +22,7 @@ interface DraggableResizableBoxProps {
   overflowVisible?: boolean;
   allowOverflow?: boolean;
   displaySizeUnit?: 'px' | 'in';
+  toolbarInside?: boolean;
 }
 
 export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
@@ -43,6 +44,7 @@ export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
   overflowVisible = false,
   allowOverflow = false,
   displaySizeUnit = 'px',
+  toolbarInside = false,
 }) => {
   if (!interactive) {
     // Non-interactive (clean print / export mode)
@@ -173,7 +175,7 @@ export const DraggableResizableBox: React.FC<DraggableResizableBoxProps> = ({
       {/* Canva Floating Mini Action Toolbar */}
       {isSelected && (
         <div
-          className="absolute -top-8 left-0 flex items-center gap-2 bg-neutral-900/95 backdrop-blur text-white px-2.5 py-1 rounded-md shadow-lg text-[11px] font-sans z-50 select-none whitespace-nowrap"
+          className={`absolute ${toolbarInside ? 'top-1' : '-top-8'} left-0 flex items-center gap-2 bg-neutral-900/95 backdrop-blur text-white px-2.5 py-1 rounded-md shadow-lg text-[11px] font-sans z-50 select-none whitespace-nowrap`}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <span className="font-semibold text-sky-400">{label || 'Element'}</span>

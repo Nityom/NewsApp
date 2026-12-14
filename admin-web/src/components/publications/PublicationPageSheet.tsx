@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { PageAd, PublicationMasterHeader, PublicationPage } from '../../types/publication';
 import { toEditorHtml } from '../../lib/richTextFormat';
 import { DraggableResizableBox } from './DraggableResizableBox';
+import { NewspaperStoryText, type NewspaperObstacle } from './NewspaperStoryText';
 
 interface PublicationPageSheetProps {
   page: PublicationPage;
@@ -64,112 +65,6 @@ const formatMarathiDate = (dateStr?: string): string => {
   return result;
 };
 
-function NewspaperStoryText({ content, renderContent, interactive, image, columnX, columnWidth }: {
-  content?: string;
-  renderContent: (value?: string) => React.ReactNode;
-  interactive: boolean;
-  image?: { x: number; y: number; width: number; height: number };
-  columnX: number;
-  columnWidth: number;
-}) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const firstPartRef = useRef<HTMLDivElement>(null);
-  const [overflows, setOverflows] = useState(false);
-  const [bodyTop, setBodyTop] = useState(240);
-  const [firstPartHeight, setFirstPartHeight] = useState(0);
-  const [splitHtml, setSplitHtml] = useState<{ first: string; second: string } | null>(null);
-  const spacerTop = image ? Math.max(0, image.y + 8 - bodyTop - 18) : 0;
-  const wideImage = Boolean(image && image.width >= columnWidth * 0.65);
-  const spacerWidth = image ? Math.min(columnWidth - 12, image.width + 16) : 0;
-
-  useLayoutEffect(() => {
-    const element = containerRef.current;
-    if (!element || !wideImage || !image || !content?.trim()) {
-      setSplitHtml(null);
-      return;
-    }
-    const html = toEditorHtml(content);
-    const measure = document.createElement('div');
-    const rich = document.createElement('div');
-    const styles = getComputedStyle(element);
-    measure.className = 'pub-matter-text pub-newspaper-text font-serif text-justify break-words';
-    measure.style.cssText = `position:fixed;left:-10000px;top:0;visibility:hidden;width:${element.clientWidth}px;font-family:${styles.fontFamily};font-size:${styles.fontSize};line-height:${styles.lineHeight};`;
-    rich.className = 'pub-rich-page-content';
-    rich.innerHTML = html;
-    measure.appendChild(rich);
-    document.body.appendChild(measure);
-    const topLimit = Math.max(0, image.y + 8 - bodyTop - 12);
-    const walker = document.createTreeWalker(rich, NodeFilter.SHOW_TEXT);
-    let cutNode: Text | null = null;
-    let cutOffset = 0;
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      const value = node.textContent || '';
-      const words = value.matchAll(/\S+\s*/g);
-      for (const word of words) {
-        const end = (word.index || 0) + word[0].length;
-        const range = document.createRange();
-        range.setStart(node, word.index || 0);
-        range.setEnd(node, end);
-        if (range.getBoundingClientRect().bottom - measure.getBoundingClientRect().top > topLimit) break;
-        cutNode = node as Text;
-        cutOffset = end;
-      }
-    }
-    const before = document.createRange();
-    before.selectNodeContents(rich);
-    if (cutNode) before.setEnd(cutNode, cutOffset);
-    else before.collapse(true);
-    const after = document.createRange();
-    after.selectNodeContents(rich);
-    if (cutNode) after.setStart(cutNode, cutOffset);
-    const first = document.createElement('div');
-    first.appendChild(before.cloneContents());
-    const second = document.createElement('div');
-    second.appendChild(after.cloneContents());
-    measure.remove();
-    setSplitHtml((previous) => previous?.first === first.innerHTML && previous.second === second.innerHTML ? previous : { first: first.innerHTML, second: second.innerHTML });
-  }, [content, wideImage, image?.y, bodyTop, columnWidth]);
-
-  useLayoutEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-    const fit = () => {
-      const sheet = element.closest('.pub-sheet-paper');
-      if (sheet) setBodyTop(Math.round(element.getBoundingClientRect().top - sheet.getBoundingClientRect().top));
-      if (firstPartRef.current) setFirstPartHeight(Math.round(firstPartRef.current.getBoundingClientRect().height));
-      let size = 11.5;
-      element.style.fontSize = `${size}px`;
-      while (element.scrollHeight > element.clientHeight + 2 && size > 9) {
-        size -= 0.5;
-        element.style.fontSize = `${size}px`;
-      }
-      setOverflows(element.scrollHeight > element.clientHeight + 2);
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(element);
-    const heading = element.parentElement?.parentElement?.previousElementSibling;
-    if (heading) observer.observe(heading);
-    void document.fonts.ready.then(fit);
-    return () => observer.disconnect();
-  }, [content, splitHtml]);
-
-  return <div className="h-full min-h-0 relative">
-    <div ref={containerRef} className="pub-matter-text pub-newspaper-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
-      {wideImage && image && splitHtml ? <>
-        <div ref={firstPartRef} className="pub-rich-page-content pub-newspaper-segment" dangerouslySetInnerHTML={{ __html: splitHtml.first }} />
-        <div aria-hidden="true" style={{ height: Math.max(0, image.y + 8 + image.height + 12 - bodyTop - firstPartHeight) }} />
-        <div className="pub-rich-page-content pub-newspaper-segment" dangerouslySetInnerHTML={{ __html: splitHtml.second }} />
-      </> : <>
-        {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />}
-        {renderContent(content)}
-      </>}
-    </div>
-    {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
-  </div>;
-}
-
 export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   page,
   newspaperLayout = false,
@@ -188,6 +83,9 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   const isCover = page.type === 'cover' && !isNewspaper;
   const isFrontPage = page.pageNumber === 1 || isCover || isNewspaper;
   const hasAd = page.ad && page.ad.type !== 'none';
+  const captionRef = useRef<HTMLDivElement>(null);
+  const secondCaptionRef = useRef<HTMLDivElement>(null);
+  const [captionHeights, setCaptionHeights] = useState([0, 0]);
 
   // Resolved values connected to global settings
   const effYear = masterHeader.year || settings?.year || '3';
@@ -209,6 +107,10 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   const featY = isNewspaper ? (page.featureImageY === undefined || page.featureImageY <= 275 ? 235 : page.featureImageY) : page.featureImageY ?? 110;
   const featW = page.featureImageWidth ?? (isNewspaper ? 250 : isCover ? 475 : 180);
   const featH = page.featureImageHeight ?? (isNewspaper ? 130 : isCover ? 440 : 220);
+  const secondPhotoX = page.section2ImageX ?? 310;
+  const secondPhotoY = page.section2ImageY === undefined || page.section2ImageY <= 275 ? 235 : page.section2ImageY;
+  const secondPhotoW = page.section2ImageWidth ?? 250;
+  const secondPhotoH = page.section2ImageHeight ?? 130;
 
   // Main Ad Coordinates (defaults if not yet set)
   const adX = page.adX ?? 14;
@@ -241,16 +143,58 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
   // Subtitle Coordinates (defaults if not yet set)
   const isSubtitleFree = page.subtitleMode === 'free';
   const subW = page.subtitleWidth ?? (isSplitCol1 ? 230 : 340);
-  const subH = page.subtitleHeight ?? 32;
+  const subH = Math.max(page.subtitleHeight ?? 32, isNewspaper ? captionHeights[0] : 0);
   const subX = page.subtitleX ?? (isSplitCol1 ? 75 : 127);
   const subY = page.subtitleY ?? (104 + (page.title ? 28 : 0));
 
   // Story 2 Subtitle Coordinates (defaults if not yet set)
   const isSec2SubtitleFree = page.section2SubtitleMode === 'free';
   const sec2SubW = page.section2SubtitleWidth ?? (isSplitCol1 ? 230 : 340);
-  const sec2SubH = page.section2SubtitleHeight ?? 32;
+  const sec2SubH = Math.max(page.section2SubtitleHeight ?? 32, isNewspaper ? captionHeights[1] : 0);
   const sec2SubX = page.section2SubtitleX ?? (isSplitCol1 ? 330 : 127);
   const sec2SubY = page.section2SubtitleY ?? 400;
+
+  const showFreeSubtitle = isSubtitleFree && Boolean(page.subtitle?.trim());
+  const showSecondFreeSubtitle = Boolean(page.isSplitPage && isSec2SubtitleFree && page.section2Subtitle?.trim());
+  useLayoutEffect(() => {
+    if (!isNewspaper) return;
+    const measure = () => {
+      const first = captionRef.current?.offsetHeight ?? 0;
+      const second = secondCaptionRef.current?.offsetHeight ?? 0;
+      setCaptionHeights((previous) => previous[0] === first && previous[1] === second ? previous : [first, second]);
+    };
+    const observer = new ResizeObserver(measure);
+    if (captionRef.current) observer.observe(captionRef.current);
+    if (secondCaptionRef.current) observer.observe(secondCaptionRef.current);
+    measure();
+    return () => observer.disconnect();
+  }, [isNewspaper, showFreeSubtitle, showSecondFreeSubtitle]);
+
+  const newspaperObstacles: NewspaperObstacle[] = [];
+  if (isNewspaper && page.featureImageUrl) {
+    newspaperObstacles.push({ x: featX, y: featY, width: featW, height: featH });
+  }
+  if (isNewspaper && page.isSplitPage && page.section2ImageUrl) {
+    newspaperObstacles.push({ x: secondPhotoX, y: secondPhotoY, width: secondPhotoW, height: secondPhotoH });
+  }
+  const photoObstacles = [...newspaperObstacles].sort((a, b) => a.y - b.y);
+  const clearCaption = (x: number, y: number, width: number, height: number) => {
+    for (const photo of photoObstacles) {
+      const bottom = photo.y + photo.height + 6;
+      if (x < photo.x + photo.width && x + width > photo.x && y < bottom && y + height > photo.y) {
+        y = bottom;
+      }
+    }
+    return y;
+  };
+  const captionY = clearCaption(subX, subY, subW, subH);
+  const secondCaptionY = clearCaption(sec2SubX, sec2SubY, sec2SubW, sec2SubH);
+  if (isNewspaper && showFreeSubtitle) {
+    newspaperObstacles.push({ x: subX, y: captionY, width: subW, height: subH });
+  }
+  if (isNewspaper && showSecondFreeSubtitle) {
+    newspaperObstacles.push({ x: sec2SubX, y: secondCaptionY, width: sec2SubW, height: sec2SubH });
+  }
 
   // Header banner is 86px tall + 4px margin = 90px
   // Yellow strip (frontpage) is ~26px; inner page subheader is ~22px
@@ -498,7 +442,9 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                       <h2 className="font-serif font-extrabold text-center text-[17px] leading-[1.2] m-0" style={{ color: story.color }} dangerouslySetInnerHTML={{ __html: story.title || (index === 0 ? 'पहिली बातमी' : 'दुसरी बातमी') }} />
                       {renderSubtitle(story.subtitle, story.subtitleColor, story.subtitleAlign, 'sm', story.subtitleFree)}
                     </div>
-                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}><NewspaperStoryText content={story.content} renderContent={renderContentBody} interactive={interactive} columnX={index === 0 ? 20 : 310} columnWidth={page.isSplitPage ? 260 : 550} image={index === 0 ? (page.featureImageUrl ? { x: featX, y: featY, width: featW, height: featH } : undefined) : (page.section2ImageUrl ? { x: page.section2ImageX ?? 310, y: page.section2ImageY === undefined || page.section2ImageY <= 275 ? 235 : page.section2ImageY, width: page.section2ImageWidth ?? 250, height: page.section2ImageHeight ?? 130 } : undefined)} /></div>
+                    <div className="min-w-0 min-h-0 overflow-hidden" style={{ gridColumn: index + 1, gridRow: 2 }}>
+                      <NewspaperStoryText content={story.content} interactive={interactive} obstacles={newspaperObstacles} />
+                    </div>
                   </React.Fragment>
                 ))}
               </div>
@@ -852,6 +798,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
               interactive={interactive}
               isSelected={selectedElementId === 'feature_image'}
               label="Feature Image"
+              toolbarInside={isNewspaper}
               onSelect={() => onSelectElementId?.('feature_image')}
               onChange={(coords) => onUpdateElement?.('feature_image', coords)}
               zIndex={20}
@@ -876,14 +823,15 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
           {isNewspaper && page.isSplitPage && page.section2ImageUrl && (
             <DraggableResizableBox
               id="section2_image_box"
-              x={page.section2ImageX ?? 310}
-              y={page.section2ImageY === undefined || page.section2ImageY <= 275 ? 235 : page.section2ImageY}
-              width={page.section2ImageWidth ?? 250}
-              height={page.section2ImageHeight ?? 130}
+              x={secondPhotoX}
+              y={secondPhotoY}
+              width={secondPhotoW}
+              height={secondPhotoH}
               scale={scale}
               interactive={interactive}
               isSelected={selectedElementId === 'section2_image'}
               label="Story 2 Photo"
+              toolbarInside
               onSelect={() => onSelectElementId?.('section2_image')}
               onChange={(coords) => onUpdateElement?.('section2_image', coords)}
               zIndex={20}
@@ -1060,7 +1008,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             <DraggableResizableBox
               id="subtitle_box"
               x={subX}
-              y={subY}
+              y={captionY}
               width={subW}
               height={subH}
               scale={scale}
@@ -1087,6 +1035,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                 }}
               >
                 <div
+                  ref={captionRef}
                   className="pub-matter-subtitle font-serif font-bold block select-none overflow-visible w-full"
                   style={{
                     fontSize: `${page.subtitleSize || 13}px`,
@@ -1109,7 +1058,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
             <DraggableResizableBox
               id="section2_subtitle_box"
               x={sec2SubX}
-              y={sec2SubY}
+              y={secondCaptionY}
               width={sec2SubW}
               height={sec2SubH}
               scale={scale}
@@ -1136,6 +1085,7 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                 }}
               >
                 <div
+                  ref={secondCaptionRef}
                   className="pub-matter-subtitle font-serif font-bold block select-none overflow-visible w-full"
                   style={{
                     fontSize: `${page.section2SubtitleSize || 13}px`,

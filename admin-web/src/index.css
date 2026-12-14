@@ -1000,12 +1000,6 @@ textarea { resize: vertical; }
 .pub-rich-page-content {
   width: 100%;
 }
-.pub-newspaper-text > .pub-rich-page-content {
-  display: contents;
-}
-.pub-newspaper-text > .pub-newspaper-segment {
-  display: block;
-}
 .pub-rich-page-content p {
   margin: 0;
   padding: 1.5px 0;

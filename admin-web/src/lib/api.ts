@@ -49,6 +49,7 @@ export const api = {
   },
   calendars: {
     get: query<{ id: string }, CalendarProject | null>('calendars:get'),
+    getByCode: query<{ code: string }, CalendarProject | null>('calendars:getByCode'),
     upsert: mutation<{ calendar: CalendarProject }, CalendarProject>('calendars:upsert'),
   },
 };

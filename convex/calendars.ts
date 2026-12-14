@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import { requireAdmin } from './authUtils';
 import { cleanData } from './helpers';
+import { calendarShortCode } from '../admin-web/src/lib/calendarLinks';
 
 export const get = query({
   args: { id: v.string() },
@@ -12,6 +13,15 @@ export const get = query({
       .withIndex('by_external_id', (q) => q.eq('id', id))
       .unique();
     return calendar?.data ?? null;
+  },
+});
+
+export const getByCode = query({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const calendars = await ctx.db.query('calendars').collect();
+    const matches = calendars.filter((calendar) => calendarShortCode(calendar.id) === code);
+    return matches.length === 1 ? matches[0].data : null;
   },
 });
 

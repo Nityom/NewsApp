@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { CalendarMonth, CalendarProject, CalendarReminder, ReminderTag } from '../types/calendar';
 import { getAllCalendars, getCalendar } from '../lib/calendarStorage';
-import { getPublishedCalendar } from '../lib/calendarCloud';
+import { getPublishedCalendar, getPublishedCalendarByCode } from '../lib/calendarCloud';
 import { CalendarSheet } from '../components/calendar/CalendarSheet';
 import { getCalendarSheetDimensions } from '../components/calendar/calendarLayout';
 import {
@@ -56,7 +56,7 @@ const PUBLIC_META_SELECTORS = [
 ];
 
 export const PublicCalendarPage: React.FC = () => {
-  const { id } = useParams<{ id?: string }>();
+  const { id, code } = useParams<{ id?: string; code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [calendars, setCalendars] = useState<CalendarProject[]>([]);
@@ -156,15 +156,15 @@ export const PublicCalendarPage: React.FC = () => {
       setActiveCalendar(null);
       setLoadError(null);
       try {
-        if (id) {
+        if (id || code) {
           let specific: CalendarProject | null = null;
           try {
-            specific = await getPublishedCalendar(id);
+            specific = code ? await getPublishedCalendarByCode(code) : await getPublishedCalendar(id!);
           } catch (error) {
             console.error('Failed to load published calendar:', error);
             setLoadError('The public calendar service is temporarily unavailable.');
           }
-          if (!specific) {
+          if (!specific && id) {
             specific = await getCalendar(id);
           }
           if (specific) {
@@ -188,7 +188,7 @@ export const PublicCalendarPage: React.FC = () => {
       }
     }
     void loadData();
-  }, [id]);
+  }, [id, code]);
 
   // Sync Month from URL query or default
   useEffect(() => {

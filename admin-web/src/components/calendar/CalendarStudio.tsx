@@ -46,6 +46,7 @@ import {
   renderPdfPagesToImages,
 } from '../../lib/calendarPdfParser';
 import { syncCalendarWithCloud } from '../../lib/calendarCloud';
+import { calendarShortCode } from '../../lib/calendarLinks';
 import { CalendarSheet } from './CalendarSheet';
 import { CalendarListModal } from './CalendarListModal';
 import { getCalendarSheetDimensions } from './calendarLayout';
@@ -187,7 +188,7 @@ export const CalendarStudio: React.FC = () => {
   }, [activeCalendar]);
 
   const publicCalendarUrl = (calendar: CalendarProject) =>
-    `${window.location.origin}/calendar/${encodeURIComponent(calendar.id)}?month=current`;
+    `${window.location.origin}/c/${calendarShortCode(calendar.id)}`;
 
   const applySyncedCalendar = (calendar: CalendarProject, syncedCalendar: CalendarProject) => {
     setCalendars((previous) => previous.map((item) =>

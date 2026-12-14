@@ -52,6 +52,7 @@ function App() {
         {/* Publicly accessible Calendar with Device-Local Reminders */}
         <Route path="/calendar" element={<PublicCalendarPage />} />
         <Route path="/calendar/:id" element={<PublicCalendarPage />} />
+        <Route path="/c/:code" element={<PublicCalendarPage />} />
 
         {/* Protected Admin Routes */}
         <Route element={<AdminProtectedLayout user={user} />}>

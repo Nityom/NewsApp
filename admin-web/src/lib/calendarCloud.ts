@@ -93,3 +93,7 @@ export function syncCalendarWithCloud(calendar: CalendarProject): Promise<Calend
 export function getPublishedCalendar(id: string): Promise<CalendarProject | null> {
   return calendarConvex.query(api.calendars.get, { id });
 }
+
+export function getPublishedCalendarByCode(code: string): Promise<CalendarProject | null> {
+  return calendarConvex.query(api.calendars.getByCode, { code });
+}

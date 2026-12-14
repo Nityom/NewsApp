@@ -103,7 +103,7 @@ function NewspaperStoryText({ content, renderContent, interactive, image, column
 
   return <div className="h-full min-h-0 relative">
     <div ref={containerRef} className="pub-matter-text font-serif text-justify overflow-hidden h-full break-words" style={{ fontSize: 11.5, lineHeight: 1.36 }}>
-      {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '6px', opacity: 0 }} />}
+      {image && image.y + image.height > 230 && image.y < 650 && <div aria-hidden="true" style={{ float: image.x - columnX > columnWidth / 2 ? 'right' : 'left', width: spacerWidth, height: spacerTop + image.height + 20, shapeOutside: spacerWidth === '100%' ? `inset(${spacerTop}px 0 0 0)` : `polygon(0 ${spacerTop}px, 100% ${spacerTop}px, 100% 100%, 0 100%)`, shapeMargin: '8px', opacity: 0 }} />}
       {renderContent(content)}
     </div>
     {interactive && overflows && <div className="absolute bottom-0 left-0 right-0 bg-amber-100 text-amber-950 text-[9px] font-semibold px-1 py-0.5">Text exceeds this page. Continue it on another page.</div>}
@@ -442,11 +442,11 @@ export const PublicationPageSheet: React.FC<PublicationPageSheetProps> = ({
                   </React.Fragment>
                 ))}
               </div>
-              <div className="border-t-2 border-stone-800 pt-2 pb-2 shrink-0">
+              {hasAd && <div className="border-t-2 border-stone-800 pt-2 pb-2 shrink-0">
                 <div className="h-[172px] border border-stone-200 flex items-center justify-center overflow-hidden">
-                  {hasAd ? <AdSlotRenderer ad={page.ad} interactive={interactive} /> : <span className="text-stone-400 text-xs">Advertisement image</span>}
+                  <AdSlotRenderer ad={page.ad} interactive={interactive} />
                 </div>
-              </div>
+              </div>}
               <div className="border-t-2 border-stone-800 text-center py-2 shrink-0">
                 <div className="text-[8px] tracking-[0.22em] font-semibold">NEWS REPORTER</div>
                 <div className="text-[11px] font-bold">{page.reporterName || displayPubName}</div>
